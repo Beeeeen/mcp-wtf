@@ -2,12 +2,20 @@ export interface ToolDef {
   name: string
   description?: string
   inputSchema?: JsonSchema
+  outputSchema?: JsonSchema
+  annotations?: Record<string, unknown>
+  title?: string
 }
 
 export interface JsonSchema {
   type?: string | string[]
   properties?: Record<string, JsonSchema>
   required?: string[]
+  items?: JsonSchema | JsonSchema[]
+  enum?: unknown[]
+  const?: unknown
+  description?: string
+  additionalProperties?: boolean | JsonSchema
   [k: string]: unknown
 }
 

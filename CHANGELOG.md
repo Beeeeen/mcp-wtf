@@ -2,6 +2,22 @@
 
 All notable changes to mcp-wtf. This project follows [semantic versioning](https://semver.org/).
 
+## 0.3.0
+
+One package instead of three. **context-xray** is now `mcp-wtf cost` and **@beeeeen/mcp-probe** is now `mcp-wtf test`, with the same flags, exit codes and JSON reports. `mcp-wtf` on its own still diagnoses, exactly as before. Both GitHub Actions moved here too, under `actions/budget` and `actions/test`.
+
+### Security
+
+- **context-xray wrote credentials into its reports.** `--json` and `--save` included the `env` and `headers` values from your MCP config, despite the README saying they were never printed. This affects every published version (0.1.0 to 0.2.1) and context-budget-action, which always saves a report. `mcp-wtf cost` masks them. If you committed, cached or uploaded one of those reports, rotate the credentials in it.
+
+### Fixed by sharing one config reader
+
+- `cost` and `test` accept comments and trailing commas in configs. context-xray silently skipped such a file, and mcp-probe refused it.
+- `cost` says which config it skipped when one does not parse.
+- `test --config` reads every supported host's format, not just `mcpServers` and `servers`.
+- The diagnosis also reads Codex CLI's `config.toml`.
+- `--version` reported an older release than the one installed, in all three packages.
+
 ## 0.2.0
 
 The first release that answers "why won't it connect" for servers that are not a local process.

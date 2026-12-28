@@ -1,6 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { parseTomlSubset } from './toml.js'
 import type { ServerSpec } from './types.js'
 
 /** VS Code's per-user directory -- the root the extensions hang their state off. */
@@ -14,7 +15,7 @@ function vscodeUserDir(platform: string, home: string): string {
  * Every place the well-known hosts keep their MCP configuration. Three shapes
  * exist in the wild: `mcpServers` (Claude Desktop, Claude Code, Cursor,
  * Windsurf, Gemini CLI, Cline, Roo Code), `servers` (VS Code) and
- * `context_servers` (Zed).
+ * `context_servers` (Zed). Codex CLI is the odd one out with TOML.
  */
 export function knownConfigPaths(platform = process.platform, home = homedir(), cwd = process.cwd()): Array<{ path: string; host: string }> {
   const paths: Array<{ path: string; host: string }> = []
@@ -49,6 +50,7 @@ export function knownConfigPaths(platform = process.platform, home = homedir(), 
   push(join(home, '.codeium', 'windsurf', 'mcp_config.json'), 'Windsurf')
   push(join(home, '.gemini', 'settings.json'), 'Gemini CLI')
   push(join(cwd, '.gemini', 'settings.json'), 'Gemini CLI (project)')
+  push(join(home, '.codex', 'config.toml'), 'Codex CLI')
   push(join(cwd, '.vscode', 'mcp.json'), 'VS Code (workspace)')
   return paths
 }
@@ -183,11 +185,17 @@ function toSpec(name: string, raw: RawEntry, source: string): ServerSpec | null 
   return spec
 }
 
+/** Parse a config in whichever format its host writes. Throws when broken. */
+function parseConfig(path: string): Record<string, unknown> {
+  const text = readFileSync(path, 'utf8')
+  return (path.endsWith('.toml') ? parseTomlSubset(text) : parseJsonc(text)) as Record<string, unknown>
+}
+
 /** Pull every server out of one config file. Returns [] when unreadable. */
 export function readConfigFile(path: string, host: string): ServerSpec[] {
   let parsed: Record<string, unknown>
   try {
-    parsed = parseJsonc(readFileSync(path, 'utf8')) as Record<string, unknown>
+    parsed = parseConfig(path)
   } catch {
     return []
   }
@@ -205,6 +213,7 @@ export function readConfigFile(path: string, host: string): ServerSpec[] {
   collect(parsed['mcpServers'])
   collect(parsed['servers'])
   collect(parsed['context_servers']) // Zed
+  collect(parsed['mcp_servers']) // Codex CLI (TOML)
 
   // Claude Code also nests per-project servers under `projects`.
   const projects = parsed['projects']
@@ -239,7 +248,7 @@ export function discover(explicitConfig?: string): {
     if (!existsSync(path)) continue
     configsSearched.push(path)
     try {
-      parseJsonc(readFileSync(path, 'utf8'))
+      parseConfig(path)
     } catch (e) {
       configErrors.push({ path, error: (e as Error).message })
       continue

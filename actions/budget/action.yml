@@ -1,0 +1,77 @@
+name: 'Context Budget'
+description: 'Fail the build when your MCP servers cost more context-window tokens per request than you budget.'
+author: 'Ben Yang'
+branding:
+  icon: 'activity'
+  color: 'orange'
+
+inputs:
+  budget:
+    description: 'Maximum context-window tokens per request (MCP tool definitions + instruction files). The build fails above this.'
+    required: true
+  config:
+    description: 'Path to one MCP config file to weigh (e.g. .mcp.json). Default: everything discoverable in the workspace.'
+    required: false
+    default: ''
+  baseline:
+    description: 'Path to a saved JSON report to diff against. When set, the log and job summary show what changed instead of the full report. The budget is still enforced.'
+    required: false
+    default: ''
+  precise:
+    description: 'Use the free Anthropic count_tokens API for exact numbers. Needs ANTHROPIC_API_KEY in the environment.'
+    required: false
+    default: 'false'
+  version:
+    description: 'mcp-wtf version to run (0.3.0 or later).'
+    required: false
+    default: 'latest'
+
+outputs:
+  total:
+    description: 'Measured context tokens per request (grand total: MCP + agent files).'
+    value: ${{ steps.weigh.outputs.total }}
+  report:
+    description: 'Path of the saved JSON report — upload it as an artifact to use as the next baseline.'
+    value: mcp-cost-report.json
+
+runs:
+  using: 'composite'
+  steps:
+    - id: weigh
+      shell: bash
+      env:
+        IN_BUDGET: ${{ inputs.budget }}
+        IN_CONFIG: ${{ inputs.config }}
+        IN_BASELINE: ${{ inputs.baseline }}
+        IN_PRECISE: ${{ inputs.precise }}
+        IN_VERSION: ${{ inputs.version }}
+      run: |
+        set -u
+        # One invocation does it all: weigh, save the report (the next
+        # baseline), diff against the previous one, and enforce the budget.
+        ARGS=(--budget "$IN_BUDGET" --save mcp-cost-report.json)
+        [ -n "$IN_CONFIG" ] && ARGS+=(--config "$IN_CONFIG")
+        [ "$IN_PRECISE" = "true" ] && ARGS+=(--precise)
+        [ -n "$IN_BASELINE" ] && [ -f "$IN_BASELINE" ] && ARGS+=(--diff "$IN_BASELINE")
+
+        set +e
+        npx -y "mcp-wtf@$IN_VERSION" cost "${ARGS[@]}" | tee mcp-cost-output.txt
+        CODE=${PIPESTATUS[0]}
+        set -e
+
+        TOTAL=$(node -e 'try{const r=require("./mcp-cost-report.json");console.log(r.grandTotalTokens??r.totalTaxTokens??"")}catch{console.log("")}')
+        echo "total=$TOTAL" >> "$GITHUB_OUTPUT"
+
+        {
+          echo '### Context budget'
+          if [ "$CODE" = "3" ]; then
+            echo "**Over budget:** $TOTAL tokens per request against a budget of $IN_BUDGET."
+          elif [ -n "$TOTAL" ]; then
+            echo "$TOTAL tokens per request, within the $IN_BUDGET budget."
+          fi
+          echo '```'
+          cat mcp-cost-output.txt
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+
+        exit "$CODE"

@@ -108,3 +108,72 @@ jobs:
             if (!codes.includes("net.connection_refused")) { console.error(`got ${codes}`); process.exit(1); }
             console.log("remote diagnosis correct");
           '
+
+      - name: The conformance tests must tell a good server from a bad one
+        run: |
+          node dist/cli.js test --strict -- node fixtures/good-server.js
+          if node dist/cli.js test -- node fixtures/bad-server.js; then
+            echo "::error::bad-server.js was reported as healthy; a check has regressed."
+            exit 1
+          fi
+
+      # Real servers move without warning; this warns us the ecosystem moved
+      # without gating our own correctness.
+      - name: Test and weigh the reference servers
+        continue-on-error: true
+        run: |
+          mkdir -p /tmp/sandbox
+          node dist/cli.js test --timeout 30000 -- npx -y @modelcontextprotocol/server-everything
+          node dist/cli.js test --timeout 30000 -- npx -y @modelcontextprotocol/server-filesystem /tmp/sandbox
+          node dist/cli.js cost --timeout 60000 -- npx -y @modelcontextprotocol/server-everything
+
+  actions:
+    name: actions on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      # The actions run the tarball built here, not whatever is on npm.
+      - name: Pack this commit
+        id: pack
+        shell: bash
+        run: |
+          npm ci && npm run build
+          echo "spec=file:./$(npm pack --ignore-scripts | tail -1)" >> "$GITHUB_OUTPUT"
+          node -e 'require("fs").writeFileSync("fixture.json",JSON.stringify({mcpServers:{fixture:{command:"node",args:["fixtures/light-server.js"]}}}))'
+
+      - uses: ./actions/test
+        with:
+          command: node fixtures/good-server.js
+          strict: true
+          version: ${{ steps.pack.outputs.spec }}
+
+      - id: pass
+        uses: ./actions/budget
+        with:
+          budget: 100000
+          config: fixture.json
+          version: ${{ steps.pack.outputs.spec }}
+
+      - id: over
+        continue-on-error: true
+        uses: ./actions/budget
+        with:
+          budget: 10
+          config: fixture.json
+          version: ${{ steps.pack.outputs.spec }}
+
+      - name: The total is a real number, and going over budget fails
+        shell: bash
+        env:
+          TOTAL: ${{ steps.pass.outputs.total }}
+          OVER: ${{ steps.over.outcome }}
+        run: |
+          [ "$TOTAL" -gt 0 ] && [ "$TOTAL" -lt 100000 ] && [ "$OVER" = failure ]
