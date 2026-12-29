@@ -2,6 +2,11 @@
 
 All notable changes to mcp-wtf. This project follows [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+- On Windows with Node 24, the report no longer starts with a Node deprecation warning.
+- The README is shorter. The full reference for `cost`, `test`, remote servers and log files is in `docs/`.
+
 ## 0.3.0
 
 One package instead of three. **context-xray** is now `mcp-wtf cost` and **@beeeeen/mcp-probe** is now `mcp-wtf test`, with the same flags, exit codes and JSON reports. `mcp-wtf` on its own still diagnoses, exactly as before. Both GitHub Actions moved here too, under `actions/budget` and `actions/test`.

@@ -2,9 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 
 import { discover } from '../dist/discover.js'
 import { diagnoseServer, staticChecks, resolveCommand } from '../dist/diagnose.js'
@@ -200,4 +200,17 @@ test('CLI exits 0 when everything is healthy', () => {
   writeFileSync(cfg, JSON.stringify({ mcpServers: { ok: { command: process.execPath, args: [fixture('healthy-server.js')] } } }))
   const stdout = execFileSync(process.execPath, [join(here, '..', 'dist', 'cli.js'), '--config', cfg], { encoding: 'utf8' })
   assert.match(stdout, /all 1 MCP server/)
+})
+
+// A bare "node" goes through the shell on Windows. The argument has a space in
+// it, so this also pins the quoting. No Node warning may precede the report.
+test('a bare command with a spaced argument runs, and stderr stays clean', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wtf spaced '))
+  const server = join(dir, 'server.mjs')
+  copyFileSync(fixture('healthy-server.js'), server)
+  const cfg = join(dir, 'c.json')
+  writeFileSync(cfg, JSON.stringify({ mcpServers: { ok: { command: 'node', args: [server] } } }))
+  const r = spawnSync(process.execPath, [join(here, '..', 'dist', 'cli.js'), '--config', cfg], { encoding: 'utf8' })
+  assert.match(r.stdout, /all 1 MCP server/)
+  assert.doesNotMatch(r.stderr, /DeprecationWarning/)
 })

@@ -1,0 +1,26 @@
+name: Unexplained failure
+description: mcp-wtf did not explain, or wrongly explained, why a server fails.
+title: "Unexplained: "
+body:
+  - type: textarea
+    id: report
+    attributes:
+      label: Output of npx mcp-wtf
+      description: Credentials are redacted, but please read it before posting.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: cause
+    attributes:
+      label: What was actually wrong, if you found out
+  - type: input
+    id: server
+    attributes:
+      label: Server and host
+      placeholder: "e.g. server-github in Cursor"
+  - type: input
+    id: env
+    attributes:
+      label: Operating system, Node version and mcp-wtf version
+      placeholder: "e.g. Windows 11, Node 22, mcp-wtf 0.3.0"

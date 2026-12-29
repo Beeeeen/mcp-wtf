@@ -57,7 +57,12 @@ export class StdioTransport implements Transport {
     // containing whitespace has to carry its own quotes.
     const quote = (s: string) => (useShell && /[\s"^&|<>]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s)
 
-    const child = spawn(quote(this.opts.command), this.opts.args.map(quote), {
+    // Node joins the arguments with spaces itself when there is a shell, and
+    // since v24 prints a deprecation warning over our report for relying on it.
+    // Handing it the finished line runs exactly the same command, quietly.
+    const line = [this.opts.command, ...this.opts.args].map(quote)
+    const [file, args] = useShell ? [line.join(' '), []] : [this.opts.command, this.opts.args]
+    const child = spawn(file, args, {
       stdio: ['pipe', 'pipe', 'pipe'],
       env: { ...process.env, ...this.opts.env },
       cwd: this.opts.cwd,
