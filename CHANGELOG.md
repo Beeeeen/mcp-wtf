@@ -2,6 +2,10 @@
 
 All notable changes to mcp-wtf. This project follows [semantic versioning](https://semver.org/).
 
+## 0.3.2
+
+- Python servers written for version 1 of the `mcp` package crash when 2.x is installed. The diagnosis said their dependencies were not installed; it now names the version mismatch and gives the pin for `uvx`, `uv` or `pip`.
+
 ## 0.3.1
 
 - On Windows with Node 24, the report no longer starts with a Node deprecation warning.

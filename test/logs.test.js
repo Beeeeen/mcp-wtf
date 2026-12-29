@@ -41,6 +41,7 @@ test('every log signature turns a host log line into a named diagnosis', () => {
     // host copies the server's own stderr straight into these files.
     [`Error: Cannot find module 'left-pad'`, 'deps.module_missing'],
     [`ModuleNotFoundError: No module named 'mcp'`, 'deps.module_missing'],
+    [`ModuleNotFoundError: No module named 'mcp.server.fastmcp'. This is mcp 2.x, where FastMCP was renamed to MCPServer`, 'deps.mcp_sdk_v2'],
     ['npm error 404 Not Found - GET https://registry.npmjs.org/@acme%2fnope', 'deps.package_not_found'],
     ['Error: listen EADDRINUSE: address already in use :::3000', 'net.port_in_use'],
     ['AuthenticationError: invalid api key', 'auth.rejected'],

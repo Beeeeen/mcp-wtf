@@ -88,7 +88,7 @@ npx mcp-wtf cost --diff .xray-baseline.json
 Or as an action, with the report in the job summary:
 
 ```yaml
-- uses: Beeeeen/mcp-wtf/actions/budget@v0.3.1
+- uses: Beeeeen/mcp-wtf/actions/budget@v0.3.2
   with:
     budget: 8000   # max context-window tokens per request
 ```

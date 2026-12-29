@@ -116,6 +116,7 @@ If you searched for one of these and landed here, that is the point:
 `Server transport closed unexpectedly, this is likely due to the process exiting early` ·
 `spawn npx ENOENT` · `spawn uvx ENOENT` · `spawn docker ENOENT` ·
 `Error: Cannot find module` · `ERR_MODULE_NOT_FOUND` · `ModuleNotFoundError: No module named` ·
+`No module named 'mcp.server.fastmcp'` · `'Server' object has no attribute 'list_tools'` ·
 `Unexpected token < in JSON at position 0` · `Unexpected token 'I', "[INFO]..." is not valid JSON` ·
 `Unexpected non-whitespace character after JSON` ·
 `401 Unauthorized MCP` · `403 Forbidden` · `WWW-Authenticate` · `oauth-protected-resource` ·
@@ -135,8 +136,8 @@ Both were folded into this package in 0.3.0. The flags, exit codes and JSON repo
 |---|---|
 | `npx context-xray` | `npx mcp-wtf cost` |
 | `npx @beeeeen/mcp-probe` | `npx mcp-wtf test` |
-| `uses: Beeeeen/context-budget-action@v0` | `uses: Beeeeen/mcp-wtf/actions/budget@v0.3.1` |
-| `uses: Beeeeen/mcp-probe@v0` | `uses: Beeeeen/mcp-wtf/actions/test@v0.3.1` |
+| `uses: Beeeeen/context-budget-action@v0` | `uses: Beeeeen/mcp-wtf/actions/budget@v0.3.2` |
+| `uses: Beeeeen/mcp-probe@v0` | `uses: Beeeeen/mcp-wtf/actions/test@v0.3.2` |
 
 Two file names changed in the actions: the reports are now `mcp-cost-report.json` and `mcp-wtf-test-report.json`. **If you saved or uploaded a context-xray report, read the [changelog](./CHANGELOG.md)**: it could contain credentials from your config.
 

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { execFileSync, spawnSync } from 'node:child_process'
 
 import { discover } from '../dist/discover.js'
-import { diagnoseServer, staticChecks, resolveCommand } from '../dist/diagnose.js'
+import { classifyStderr, diagnoseServer, staticChecks, resolveCommand } from '../dist/diagnose.js'
 import { renderTerminal } from '../dist/report/terminal.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -88,6 +88,43 @@ test('a crash from missing dependencies is named, with the module', async () => 
   assert.ok(codes(d).includes('deps.module_missing'), codes(d).join(','))
   const f = d.findings.find((x) => x.code === 'deps.module_missing')
   assert.match(f.message, /left-pad/)
+})
+
+test('a v1 Python server running on mcp 2.x is told to pin, not to install', async () => {
+  const d = await diagnoseServer(spec('python-mcp2-server.js'), OPTS)
+  assert.equal(d.verdict, 'broken')
+  assert.deepEqual(codes(d), ['deps.mcp_sdk_v2'])
+  assert.match(d.findings[0].fix, /mcp>=1\.2,<2/)
+  assert.doesNotMatch(d.findings[0].fix, /not installed/)
+})
+
+test('every way mcp 2.x breaks v1 server code gets the same diagnosis', () => {
+  for (const line of [
+    "ModuleNotFoundError: No module named 'mcp.server.fastmcp'",
+    "ModuleNotFoundError: No module named 'mcp.server.fastmcp.server'",
+    "AttributeError: 'Server' object has no attribute 'list_tools'",
+    "AttributeError: 'Server' object has no attribute 'call_tool'",
+    "ImportError: cannot import name 'McpError' from 'mcp' (/venv/lib/python3.12/site-packages/mcp/__init__.py)",
+    "ImportError: cannot import name 'McpError' from 'mcp.shared.exceptions' (/venv/lib/exceptions.py)",
+  ]) assert.equal(classifyStderr([line], 'c.json', 'python')?.code, 'deps.mcp_sdk_v2', line)
+})
+
+test('modules that really are missing are still reported as missing', () => {
+  for (const name of ['mcp', 'fastmcp', 'mcp.server.fastmcp_extras', 'requests']) {
+    const f = classifyStderr([`ModuleNotFoundError: No module named '${name}'`], 'c.json', 'python')
+    assert.equal(f.code, 'deps.module_missing', name)
+  }
+  assert.equal(classifyStderr(["AttributeError: 'Server' object has no attribute 'port'"], 'c.json', 'python')?.code, undefined)
+})
+
+test('the mcp 2.x fix matches how the server is launched', () => {
+  const fix = (command) => classifyStderr(["No module named 'mcp.server.fastmcp'"], 'c.json', command).fix
+  assert.match(fix('uvx'), /"--with", "mcp>=1\.2,<2"/)
+  assert.match(fix('C:\\Users\\me\\.local\\bin\\uvx.exe'), /"--with"/)
+  assert.match(fix('uv'), /uv add "mcp>=1\.2,<2"/)
+  assert.match(fix('/opt/venv/bin/python3'), /\/opt\/venv\/bin\/python3 -m pip install "mcp>=1\.2,<2"/)
+  assert.match(fix('C:\\Program Files\\Python\\python.exe'), /"C:\\Program Files\\Python\\python\.exe" -m pip/)
+  assert.match(fix('some-server'), /pip install "mcp>=1\.2,<2"/)
 })
 
 test('rejected credentials are recognised from stderr', async () => {

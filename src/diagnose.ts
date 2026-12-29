@@ -194,8 +194,31 @@ export function staticChecks(spec: ServerSpec): Finding[] {
 // failure signature here maps to a real, frequently-reported way to die.
 // ---------------------------------------------------------------------------
 
+/** How to pin Python's mcp package to v1, for the way this server is launched. */
+function pinMcpV1(command: string): string {
+  const pin = 'mcp>=1.2,<2'
+  const program = command.split(/[\\/]/).pop()!.replace(/\.exe$/i, '').toLowerCase()
+  if (program === 'uvx') return `add "--with", "${pin}" to the start of args.`
+  if (program === 'uv') return `run uv add "${pin}" in the server's project.`
+  if (/^(python[\d.]*|py)$/.test(program)) {
+    return `run ${/\s/.test(command) ? `"${command}"` : command} -m pip install "${pin}".`
+  }
+  return `run pip install "${pin}" in the environment the server runs in.`
+}
+
 /** Known stderr signatures, most specific first. */
 const STDERR_SIGNATURES: Array<[RegExp, (m: RegExpMatchArray, cfg: string, command: string) => Finding]> = [
+  // Before the generic missing-module rule: mcp IS installed here, just the
+  // wrong major version, so "install its dependencies" sends people in circles.
+  [
+    /No module named '(mcp\.server\.fastmcp)(?:\.[\w.]+)?'|'Server' object has no attribute '((?:list|call|get|read)_(?:tools?|prompts?|resources?|resource_templates))'|cannot import name '(McpError)' from 'mcp[.\w]*'/,
+    (m, _cfg, command) => ({
+      code: 'deps.mcp_sdk_v2',
+      severity: 'fatal',
+      message: `The server was written for version 1 of Python's mcp package, but a different version is installed -- almost always 2.x, which removed ${m[1] ?? m[2] ?? m[3]}.`,
+      fix: `Pin the older version: ${pinMcpV1(command)} If it is your own server, put the same limit in its dependencies, or move to the 2.x API.`,
+    }),
+  ],
   [
     /Cannot find module '([^']+)'|ERR_MODULE_NOT_FOUND.*?'([^']+)'|ModuleNotFoundError: No module named '([^']+)'/,
     (m, cfg) => ({
