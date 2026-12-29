@@ -133,8 +133,8 @@ Both were folded into this package in 0.3.0. The flags, exit codes and JSON repo
 |---|---|
 | `npx context-xray` | `npx mcp-wtf cost` |
 | `npx @beeeeen/mcp-probe` | `npx mcp-wtf test` |
-| `uses: Beeeeen/context-budget-action@v0` | `uses: Beeeeen/mcp-wtf/actions/budget@v0.3.0` |
-| `uses: Beeeeen/mcp-probe@v0` | `uses: Beeeeen/mcp-wtf/actions/test@v0.3.0` |
+| `uses: Beeeeen/context-budget-action@v0` | `uses: Beeeeen/mcp-wtf/actions/budget@v0.3.1` |
+| `uses: Beeeeen/mcp-probe@v0` | `uses: Beeeeen/mcp-wtf/actions/test@v0.3.1` |
 
 Two file names changed in the actions: the reports are now `mcp-cost-report.json` and `mcp-wtf-test-report.json`. **If you saved or uploaded a context-xray report, read the [changelog](./CHANGELOG.md)**: it could contain credentials from your config.
 

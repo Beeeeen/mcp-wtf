@@ -2,7 +2,7 @@
 
 All notable changes to mcp-wtf. This project follows [semantic versioning](https://semver.org/).
 
-## Unreleased
+## 0.3.1
 
 - On Windows with Node 24, the report no longer starts with a Node deprecation warning.
 - The README is shorter. The full reference for `cost`, `test`, remote servers and log files is in `docs/`.
