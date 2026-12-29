@@ -14,7 +14,7 @@ npx mcp-wtf
 
 No install, no account, no config, zero dependencies. The diagnosis uploads nothing and never calls your tools.
 
-Your editor says *"MCP server failed to connect"* and discards the error that explains it. [More than 17,000 GitHub issues](https://github.com/search?q=%22MCP+server+failed%22+is%3Aissue&type=issues) contain the words "MCP server failed". mcp-wtf launches each configured server the way your editor would, keeps what the editor throws away, and tells you what to change.
+Your editor says *"MCP server failed to connect"* and discards the error that explains it. [More than 17,000 GitHub issues](https://github.com/search?q=%22MCP+server+failed%22+is%3Aissue&type=issues) contain the words "MCP server failed". mcp-wtf launches each configured server, keeps what the editor throws away, and tells you what to change.
 
 It reads the configs of **Claude Desktop, Claude Code, Cursor, Windsurf, VS Code, Cline, Roo Code, Gemini CLI, Codex CLI and Zed**, on Windows, macOS and Linux.
 
@@ -24,13 +24,15 @@ It reads the configs of **Claude Desktop, Claude Code, Cursor, Windsurf, VS Code
 | [`npx mcp-wtf cost`](#what-your-servers-cost-mcp-wtf-cost) | How many tokens do my servers add to every request? |
 | [`npx mcp-wtf test`](#testing-a-server-you-are-building-mcp-wtf-test) | Will the server I am building break its users? |
 
+**Have an error message already?** [Look it up in the guide](https://beeeeen.github.io/guides/mcp-server-not-connecting/): `spawn npx ENOENT`, `-32000: Connection closed`, `-32001: Request timed out`, `Unexpected token` and more, with the fix for each.
+
 If it found your problem, a star helps the next person find it. If it didn't, [tell me what it missed](https://github.com/Beeeeen/mcp-wtf/issues/new?template=unexplained-failure.yml).
 
 ## What it catches
 
 **Config problems** — the config file itself isn't valid JSON (every server in it is invisible until fixed, and no host tells you); arguments pasted into the `command` string; a `cwd` that doesn't exist; duplicate entries across hosts.
 
-**The classic PATH trap** — `spawn npx ENOENT`. GUI-launched apps on macOS and Windows get a much shorter `PATH` than your terminal, so `npx`, `uvx` and `docker` work in your shell and fail inside the host. mcp-wtf resolves the command exactly the way the OS launcher will (including `PATHEXT` on Windows) and tells you what to paste instead.
+**The classic PATH trap** — `spawn npx ENOENT`. GUI-launched apps on macOS and Windows get a much shorter `PATH` than your terminal, so `npx`, `uvx` and `docker` work in your shell and fail inside the host. mcp-wtf runs with your terminal's `PATH`, so it reports commands missing there. When only the app fails, `npx mcp-wtf --logs` finds the error in the app's own logs. The fix is the same: use the full path to the command.
 
 **Placeholder credentials** — `YOUR_TOKEN_HERE`, `<your-key>`, `xxx`, `changeme`, `${input:...}`, or an empty `*_TOKEN`. Copied from a README, never replaced, and the server fails with an error the host never shows you.
 
