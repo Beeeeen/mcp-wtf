@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 
 import { diagnoseAll, diagnoseServer, staticChecks } from '../dist/diagnose.js'
 import { discover } from '../dist/discover.js'
+import { diagnoseLogs } from '../dist/logs.js'
 import { weighServer } from '../dist/cost/weigh.js'
 import { run } from '../dist/probe/run.js'
 import { createRedactor, redactSecrets } from '../dist/redact.js'
@@ -306,6 +307,110 @@ test('a host log is masked with what the configs know, not only by shape', async
   }
 })
 
+// ------------------------------------------------------------- config values
+
+test('config values are found however they are named, written or echoed', () => {
+  const v = 'fakevalue-77'
+  const cases = [
+    // [definition, what a server might print, what must not survive]
+    ...['OPENAIKEY', 'AUTHKEY', 'MASTER_KEY1', 'OAUTH', 'GEMINI_KEY1', 'DB_PW', 'DB_PASS1', 'GITHUB_PAT2', 'DB_CREDS', 'SESSIONID'].map((k) => [
+      { env: { [k]: v } },
+      `got ${v}`,
+      v,
+    ]),
+    [{ headers: { 'X-Authkey': v } }, `got ${v}`, v],
+    [{ url: `127.0.0.1:9/mcp?key=${v}` }, `"127.0.0.1:9/mcp?key=${v}" is not a usable URL.`, v],
+    [{ url: `admin:${v}@h.com/mcp` }, `got ${v}`, v],
+    [{ env: { DB_PASSWORD: '$ecretfakepw' } }, 'still "$ecretfakepw"', 'ecretfakepw'],
+    [{ env: { DB_PASSWORD: '/kD93jsn2kfQpaLw8' } }, 'got /kD93jsn2kfQpaLw8', 'kD93jsn2kf'],
+    [{ env: { DB_PASSWORD: 'your-real-fake-pw' } }, 'got your-real-fake-pw', 'real-fake'],
+    [{ args: [`--env=GITHUB_PAT=${v}`] }, `got ${v}`, v],
+    [{ args: [`--header=X-Auth: ${v}`] }, `got ${v}`, v],
+    [{ args: ['--pw', v] }, `got ${v}`, v],
+    [{ args: ['--config', `{"auth":"${v}","port":1}`] }, `got ${v}`, v],
+    [{ args: ['-c', `export GITHUB_PAT=${v}; exec node s.js`] }, `got ${v}`, v],
+    [{ args: [`root:${v}@tcp(h:1)/db`] }, `got ${v}`, v],
+    [{ args: ['-u', `me:${v}`] }, `got ${v}`, v],
+    [{ headers: { Authorization: `Basic ${Buffer.from(`me:${v}`).toString('base64')}` } }, `got ${v}`, v],
+    [{ headers: { Authorization: `Bot ${v}` } }, `got ${v}`, v],
+    [{ headers: { Cookie: `a=1; sid=${v}` } }, `got ${v}`, v],
+    [{ headers: { Authorization: 1234567890 } }, 'got 1234567890', '1234567890'],
+  ]
+  for (const [definition, line, secret] of cases) {
+    const r = createRedactor([definition])
+    for (const out of [r.text(line), JSON.stringify(r.spec(definition))]) {
+      assert.ok(!out.includes(secret), `${JSON.stringify(definition)} -> ${out}`)
+    }
+  }
+})
+
+test('a known value is recognised in every spelling, and when it is cut short', () => {
+  const v = '100%fake&p"w=z z/<k>'
+  const r = createRedactor([{ env: { TOKEN: v } }])
+  const url = encodeURIComponent(v)
+  for (const out of [
+    v,
+    JSON.stringify({ a: v }),
+    JSON.stringify(JSON.stringify({ a: v })),
+    JSON.stringify(v).replaceAll('/', '\\/'),
+    JSON.stringify(v).replace(/[&<>=]/g, (c) => `\\u00${c.charCodeAt(0).toString(16)}`),
+    url,
+    url.toLowerCase().replace('fake', 'fake'),
+    url.replaceAll('%20', '+'),
+    v.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+    Buffer.from(v).toString('base64'),
+  ].map((line) => r.text(`got ${line} end`))) assert.match(out, /^got \W*(?:\w+\W+)?<redacted>\W* end$/, out)
+
+  const cut = createRedactor([{ env: { TOKEN: 'abcfakepassword' } }])
+  for (const line of ["'abcfakepass'... 13 more characters", 'abcfakepas***', 'abcfakepas[...]', 'abcfakepas…']) {
+    assert.doesNotMatch(cut.text(line), /abcfake/, line)
+  }
+})
+
+test('masking by shape first must not break up a value the config knows', async () => {
+  const value = 'ab,cdfakesecret'
+  const dir = mkdtempSync(join(tmpdir(), 'leaks-'))
+  const log = join(dir, 'mcp-server-x.log')
+  writeFileSync(log, `2026-01-01 [x] [error] 401 unauthorized "password=${value}"\n`)
+  const redactor = createRedactor([{ env: { Q_PASSWORD: value } }])
+  assertClean(diagnoseLogs([log], undefined, redactor), 'logs', ['cdfakesecret'])
+
+  const text = `"password=${value}" ${'x'.repeat(280)}`
+  const report = await run({ ...spec('healthy'), args: [CHATTY], env: { CHATTY_TEXT: text, Q_PASSWORD: value } })
+  assert.match(JSON.stringify(report), /password=/)
+  assertClean(report, 'test', ['cdfakesecret'])
+})
+
+test('odd configs produce a report instead of a crash', async () => {
+  const huge = { TOKEN: 'aB3'.repeat(20_000), PASSWORD: 'plainfakepw' }
+  const r = createRedactor([{ env: huge }])
+  assert.equal(r.text('got plainfakepw'), 'got <redacted>')
+  assert.equal(r.text(`got ${huge.TOKEN}`), 'got <redacted>')
+
+  const file = join(mkdtempSync(join(tmpdir(), 'leaks-')), 'c.json')
+  writeFileSync(file, JSON.stringify({ mcpServers: { n: { url: 'http://127.0.0.1:9/mcp', headers: { 'X-Api-Key': 123456789, Off: null } } } }))
+  const { out, code } = await cli(['--config', file, '--json'])
+  assert.equal(code, 1, out)
+  assertClean(out, 'numeric header', ['123456789'])
+
+  const odd = { ...spec('healthy'), args: [CHATTY, 3000], env: { PORT: 3000, API_KEY: 123456 } }
+  assert.equal(staticChecks(odd).length, 0)
+  assertClean(createRedactor([odd]).spec(odd), 'numeric env', ['123456'])
+})
+
+test('masking stays fast on hostile text', () => {
+  const r = createRedactor([{ env: { TOKEN: 'abcdefghij'.repeat(50) } }])
+  const inputs = ['\n', ' ', 'a', '-', 'a:', 'a=', 'token ', 'token="', 'token=\\"', 'key:[', '--token ', '<token>', 'a:b@', 'aB3/', '"', "'name':", 'cookie:', 'http://a:'].map((s) =>
+    s.repeat(Math.ceil(100_000 / s.length)),
+  )
+  for (const input of inputs) {
+    const t0 = performance.now()
+    r.text(input)
+    const ms = performance.now() - t0
+    assert.ok(ms < 2000, `${JSON.stringify(input.slice(0, 10))} took ${ms.toFixed(0)}ms`)
+  }
+})
+
 // ------------------------------------------------------------------ patterns
 
 test('credential shapes in free text', () => {
@@ -338,11 +443,50 @@ test('credential shapes in free text', () => {
     `API_TOKEN=\x1b[32m${v}\x1b[0m`,
     `-----BEGIN PRIVATE KEY-----\n${v}\n-----END PRIVATE KEY-----`,
     `saw ${long}`,
+    'DB_PASSWORD=elephantjungle-fakevalue-123',
+    `{'password': b'${v}'}`,
+    `[(b'x-api-key', b'${v}')]`,
+    `{ 'x-api-key': [ '${v}' ] }`,
+    `{ authorization: [ '${v}' ] }`,
+    `root:${v}@tcp(127.0.0.1:3306)/app`,
+    `{"auths":{"r.io":{"auth":"${v}"}}}`,
+    ...['auth', 'jwt', 'session', 'sessionId', 'sid', 'signature', 'dsn', 'key', 'authKey', 'github_pat', 'dbPass', 'smtpPass'].map((k) => `{"${k}":"${v}"}`),
+    ...['auth', 'jwt', 'dbPass'].map((k) => `{ ${k}: '${v}' }`),
+    `{"name":"DB_PASSWORD","value":"${v}"}`,
+    `password: |\n  ${v}\n  ${v}\nport: 1`,
+    `<password>${v}</password>`,
+    `password: Some("${v}")`,
+    `["--api-key","${v}"]`,
+    `"tokens":["${v}","${v}"]`,
+    `password: p&${v}`,
+    `[info] DB_PASSWORD=ab,${v}`,
+    `Cookie: a="1"; sid=${v}`,
+    `Authorization: Token token="${v}"`,
+    `curl -u admin:${v} https://example.com`,
+    `MNEMONIC=apple ${v} banana`,
+    `//registry.example.com/:_auth=${v}`,
+    `GET /v1?key=${v} 401`,
+    `-----BEGIN PGP PRIVATE KEY BLOCK-----\n${v}\n-----END PGP PRIVATE KEY BLOCK-----`,
+    `https://mcp.example.com/s/ab12cd34ef56gh78/${long}/mcp`,
   ]) {
     const out = redactSecrets(line)
     assert.ok(!out.includes(v) && !out.includes(long), `not redacted: ${line} -> ${out}`)
     assert.equal(redactSecrets(out), out, `not stable: ${out}`)
   }
+})
+
+test('values that only look like words or error codes are masked all the same', () => {
+  assert.equal(redactSecrets('DB_PASSWORD=elephantjungle'), 'DB_PASSWORD=<redacted>')
+  assert.equal(redactSecrets('GMAIL_APP_PASSWORD=abcd efgh ijkl mnop'), 'GMAIL_APP_PASSWORD=<redacted>')
+  assert.equal(redactSecrets('password: elephant'), 'password: <redacted>')
+  assert.equal(redactSecrets(`dapi${'0a1b'.repeat(8)}`), 'dapi<redacted>')
+})
+
+test('a default password does not blank out every word it is part of', async () => {
+  const r = createRedactor([{ env: { DB_PASSWORD: 'postgres' }, args: ['postgres://postgres:postgres@localhost/app'] }])
+  const line = "Cannot find module '@modelcontextprotocol/server-postgres'"
+  assert.equal(r.text(line), line)
+  assert.doesNotMatch(r.spec({ args: ['postgres://postgres:postgres@localhost/app'] }).args[0], /postgres@/)
 })
 
 test('text that explains a failure is left alone', () => {
@@ -364,7 +508,18 @@ test('text that explains a failure is left alone', () => {
     'connect ECONNREFUSED http://localhost:3000/mcp',
     '/Users/me/.npm/_logs/2026-01-02T03_04_05_678Z-debug-0.log',
     "Error: ENOENT: no such file or directory, open '/Users/me/keys/token.json'",
+    'mcp-wtf --url https://example.com/mcp --header "Authorization: Bearer $TOKEN"',
     'Cannot read token: ENOENT',
+    'Invalid token: jwt malformed',
+    'Token: revoked',
+    'token: too short',
+    'api_key: Field required',
+    'Missing API key: please set OPENAI_API_KEY',
+    'Error: secret: permission denied',
+    'violates foreign_key: user_id',
+    'Digest: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+    'npm error notarget No matching version found for string-width@4.2.0/x',
+    'docker.io/library/node:20@sha256:0123456789abcdef0123456789abcdef',
   ]) assert.equal(redactSecrets(line), line)
 })
 
@@ -382,4 +537,45 @@ test('a value cut short by a length limit does not leave its first half behind',
   for (const line of ['got abcdefghijklm...', 'got abcdefghijklm', 'got abcdefghijklm ... (+90 chars)', 'got abcdefghijklm\nnext line']) {
     assert.doesNotMatch(r.text(line), /abcdef/, line)
   }
+})
+
+test('credentials in lists, nested formats and command lines are masked', () => {
+  const secret = 'hunterfake77x'
+  for (const line of [
+    `argv ["server","--api-key","${secret}"]`,
+    `argv ['server.py', '--api-key', '${secret}']`,
+    `- name: DB_PASSWORD\n  value: ${secret}`,
+    `password:\n  ${secret}`,
+    `<add key="ApiKey" value="${secret}"/>`,
+    `{"key":"API_TOKEN","value":"${secret}"}`,
+    `DB_PASSWORD=correct horse ${secret} staple`,
+    `sh: mysql -u root -p${secret} app`,
+    `sqlplus scott/${secret}@//db:1521/x`,
+    `Authorization: GenieKey "${secret}"`,
+    `next=https%3A%2F%2Fh%2F%3Fapi_key%3D${secret}`,
+    `grant_type=authorization_code&code=${secret}&client_id=a`,
+    `password is ${secret}`,
+    `GET https://example.com/s/${secret}x${secret}, failed`,
+    `Password for admin: ${secret}`,
+    `API_KEY    ${secret}`,
+    `API_KEY | ${secret}`,
+    `setting apiKey to "${secret}"`,
+    `{\\"password\\":\\"ab\\\\\\"${secret}\\"}`,
+    `&quot;password&quot;:&quot;${secret}&quot;`,
+  ]) assert.ok(!redactSecrets(line).includes(secret), `${line}\n => ${redactSecrets(line)}`)
+
+  const nested = createRedactor([{ env: { APP_CONFIG: '{"auth":{"pass":"abcfakexyz"}}' }, command: 'npx server --token "ab cdfakexyz"' }])
+  assert.equal(nested.text('x abcfakexyz y'), 'x <redacted> y')
+  assert.equal(nested.text('x ab cdfakexyz y'), 'x <redacted> y')
+})
+
+test('the name of a missing variable survives a Python traceback', () => {
+  for (const line of [
+    "KeyError: 'GITHUB_TOKEN'",
+    'Missing credentials:\n  GITHUB_TOKEN',
+    'token: expected string, received undefined',
+    'Invalid token: signature verification failed',
+    'tokenizer: cl100k_base',
+    'required: ["path","repo"]',
+  ]) assert.equal(redactSecrets(line), line)
 })

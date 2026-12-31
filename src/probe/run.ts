@@ -23,10 +23,10 @@ export const DEFAULT_OPTIONS: RunOptions = {
   strict: false,
 }
 
-function buildTransport(target: TargetSpec): Transport {
+function buildTransport(target: TargetSpec, redact: (text: string) => string): Transport {
   if (target.kind === 'http') {
     if (!target.url) throw new Error('An http target needs a url')
-    return new HttpTransport({ url: target.url, headers: target.headers })
+    return new HttpTransport({ url: target.url, headers: target.headers, redact })
   }
   if (!target.command) throw new Error('A stdio target needs a command')
   return new StdioTransport({
@@ -61,7 +61,7 @@ export async function run(
   const started = Date.now()
   // Reports from here end up as CI artifacts, so nothing leaves unmasked.
   const redactor = createRedactor([target])
-  const transport = buildTransport(target)
+  const transport = buildTransport(target, redactor.text)
   const client = new McpClient(transport, opts.timeoutMs)
   const results: CheckResult[] = []
 
@@ -166,6 +166,7 @@ export async function run(
     capabilities: handshake.capabilities,
     protocolVersion: handshake.protocolVersion,
     options: opts,
+    redact: redactor.text,
   }
 
   for (const check of selectChecks(allChecks, opts.only, opts.skip)) {

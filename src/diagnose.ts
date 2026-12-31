@@ -11,7 +11,9 @@ import type { Diagnosis, Finding, ServerSpec, WtfOptions } from './types.js'
 // ---------------------------------------------------------------------------
 
 /** Values people paste from READMEs and forget to replace. */
-const PLACEHOLDER = /^(|\s*|your[-_ ].*|<[^>]*>|xxx+|\.\.\.|todo|changeme|change[-_ ]me|replace[-_ ]?this|sk-your.*|\$\{input:.*\}|\$[A-Z_]+|%[A-Z_]+%)$/i
+const PLACEHOLDER = /^(|\s*|your[-_ ].*|<[^>]*>|xxx+|\.\.\.|todo|changeme|change[-_ ]me|replace[-_ ]?this|sk-your.*|\$\{input:.*\})$/i
+/** Case matters here: `$ecret` is a password, `$SECRET` is a variable. */
+const UNEXPANDED = /^(?:\$[A-Z_]+|%[A-Z_]+%)$/
 
 /** Env keys that clearly hold credentials, where an empty value cannot work. */
 const SECRET_KEY = /(token|key|secret|password|credential|auth)/i
@@ -91,8 +93,9 @@ function remoteStaticChecks(spec: ServerSpec, cfg: string): Finding[] {
   }
 
   for (const [key, value] of Object.entries(spec.headers ?? {})) {
+    if (typeof value !== 'string') continue
     const bare = value.replace(/^(bearer|basic|token)\s+/i, '')
-    if (PLACEHOLDER.test(bare)) {
+    if (PLACEHOLDER.test(bare) || UNEXPANDED.test(bare)) {
       findings.push({
         code: 'header.placeholder',
         severity: 'fatal',
@@ -166,7 +169,8 @@ function checkSpec(spec: ServerSpec): Finding[] {
   }
 
   for (const [key, value] of Object.entries(spec.env ?? {})) {
-    if (PLACEHOLDER.test(value)) {
+    if (typeof value !== 'string') continue
+    if (PLACEHOLDER.test(value) || UNEXPANDED.test(value)) {
       findings.push({
         code: 'env.placeholder',
         severity: 'fatal',

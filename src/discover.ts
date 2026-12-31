@@ -183,7 +183,14 @@ function toSpec(name: string, raw: RawEntry, source: string): ServerSpec | null 
           ? raw.httpUrl
           : null
   if (url) {
-    return { name, kind: 'http', url, headers: (raw.headers as Record<string, string>) ?? {}, sources }
+    // Whatever is not a string goes over the wire as one.
+    const headers: Record<string, string> = {}
+    if (raw.headers && typeof raw.headers === 'object' && !Array.isArray(raw.headers)) {
+      for (const [key, value] of Object.entries(raw.headers)) {
+        if (['string', 'number', 'boolean'].includes(typeof value)) headers[key] = String(value)
+      }
+    }
+    return { name, kind: 'http', url, headers, sources }
   }
 
   const flat = flatten(raw)

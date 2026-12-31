@@ -27,7 +27,7 @@ export const unknownToolCheck: Check = {
       return [
         result('robustness.unknown_tool', 'Calling a tool that does not exist is rejected', 'fail', 'error', {
           message: 'An unknown tool name returned a success result.',
-          detail: `Result: ${preview(res.result)}\nModels hallucinate tool names. A server that answers them feeds the hallucination back as fact.`,
+          detail: `Result: ${preview(res.result, ctx.redact)}\nModels hallucinate tool names. A server that answers them feeds the hallucination back as fact.`,
           spec: SPEC,
         }),
       ]
@@ -90,7 +90,7 @@ export const invalidArgsCheck: Check = {
               result('robustness.invalid_args.missing_required', 'Missing required arguments are rejected', 'fail', 'error', {
                 target: name,
                 message: `Ran with none of its ${required.length} required argument${required.length === 1 ? '' : 's'} and reported success.`,
-                detail: `Required: ${required.join(', ')}\nResult: ${preview(res.result)}\nThe tool either silently used defaults or acted on undefined -- both produce wrong answers the model will trust.`,
+                detail: `Required: ${required.join(', ')}\nResult: ${preview(res.result, ctx.redact)}\nThe tool either silently used defaults or acted on undefined -- both produce wrong answers the model will trust.`,
                 spec: SPEC,
               }),
             )
@@ -117,7 +117,7 @@ export const invalidArgsCheck: Check = {
               result('robustness.invalid_args.wrong_types', 'Wrongly typed arguments are rejected', 'warn', 'warn', {
                 target: name,
                 message: 'Accepted arguments whose types contradict its own schema.',
-                detail: `Sent: ${preview(bad, 200)}\nResult: ${preview(res.result, 200)}\nModels do emit the wrong type. Coercing silently turns a type error into a wrong result.`,
+                detail: `Sent: ${preview(bad, ctx.redact, 200)}\nResult: ${preview(res.result, ctx.redact, 200)}\nModels do emit the wrong type. Coercing silently turns a type error into a wrong result.`,
                 spec: SPEC,
               }),
             )

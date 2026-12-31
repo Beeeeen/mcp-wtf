@@ -109,7 +109,7 @@ export const capabilityHonestyCheck: Check = {
         out.push(
           result(`protocol.capabilities.${cap}`, `Declared "${cap}" capability answers ${method}`, 'fail', 'error', {
             message: `${method} returned no "${cap}" array.`,
-            detail: `Got: ${preview(res.result)}\nServer declares the "${cap}" capability, so ${method} must return { "${cap}": [...] }. Returning something else usually means the method is unimplemented and a catch-all branch answered instead.`,
+            detail: `Got: ${preview(res.result, ctx.redact)}\nServer declares the "${cap}" capability, so ${method} must return { "${cap}": [...] }. Returning something else usually means the method is unimplemented and a catch-all branch answered instead.`,
             spec: SPEC,
           }),
         )
@@ -151,14 +151,14 @@ export const unknownMethodCheck: Check = {
         return [
           result('protocol.unknown_method', 'Unknown method returns -32601', 'warn', 'warn', {
             message: `Returned ${res.error.code} instead of ${RPC.METHOD_NOT_FOUND}.`,
-            detail: `Full error: ${preview(res.error)}\nClients branch on -32601 to feature-detect. A different code reads as "the call failed", not "unsupported".`,
+            detail: `Full error: ${preview(res.error, ctx.redact)}\nClients branch on -32601 to feature-detect. A different code reads as "the call failed", not "unsupported".`,
           }),
         ]
       }
       return [
         result('protocol.unknown_method', 'Unknown method returns -32601', 'fail', 'error', {
           message: 'Server answered a method that does not exist with a success result.',
-          detail: `Result: ${preview(res.result)}\nThis means the dispatcher has a catch-all branch, so mistyped method names fail silently.`,
+          detail: `Result: ${preview(res.result, ctx.redact)}\nThis means the dispatcher has a catch-all branch, so mistyped method names fail silently.`,
         }),
       ]
     } catch (e) {

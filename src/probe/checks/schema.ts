@@ -26,7 +26,7 @@ export const toolNameCheck: Check = {
         out.push(
           result('schema.tool_name.missing', 'Tool has a name', 'fail', 'error', {
             message: 'A tool in tools/list has no `name`.',
-            detail: preview(tool),
+            detail: preview(tool, ctx.redact),
             spec: SPEC,
           }),
         )
@@ -160,7 +160,7 @@ export const inputSchemaCheck: Check = {
           result('schema.input_schema.malformed', 'inputSchema is an object', 'fail', 'error', {
             target: name,
             message: `inputSchema is ${Array.isArray(schema) ? 'an array' : typeof schema}, not an object.`,
-            detail: preview(schema),
+            detail: preview(schema, ctx.redact),
             spec: SPEC,
           }),
         )

@@ -1,4 +1,3 @@
-import { redactSecrets } from '../../redact.js'
 import type { CheckResult, Severity, Status } from '../types.js'
 
 export function result(
@@ -12,7 +11,7 @@ export function result(
 }
 
 /** Trim a payload for display without hiding the part that matters. */
-export function preview(value: unknown, max = 300): string {
+export function preview(value: unknown, redact: (text: string) => string, max = 300): string {
   let s: string
   try {
     s = typeof value === 'string' ? value : JSON.stringify(value)
@@ -21,7 +20,7 @@ export function preview(value: unknown, max = 300): string {
   }
   if (s === undefined) return 'undefined'
   // Before clipping, while a credential is still whole enough to recognise.
-  s = redactSecrets(s)
+  s = redact(s)
   return s.length > max ? s.slice(0, max) + ` ... (+${s.length - max} chars)` : s
 }
 

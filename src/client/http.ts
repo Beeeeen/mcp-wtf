@@ -5,6 +5,8 @@ import { TimeoutError, TransportClosedError, type JsonRpcResponse } from './json
 export interface HttpOptions {
   url: string
   headers?: Record<string, string>
+  /** Masks credentials in what an error quotes from a response. */
+  redact?: (text: string) => string
 }
 
 /**
@@ -81,7 +83,7 @@ export class HttpTransport implements Transport {
     const body = await res.text()
 
     if (!res.ok) {
-      throw new TransportClosedError(`HTTP ${res.status} ${res.statusText} from ${this.opts.url}: ${redactSecrets(body).slice(0, 400)}`)
+      throw new TransportClosedError(`HTTP ${res.status} ${res.statusText} from ${this.opts.url}: ${(this.opts.redact ?? redactSecrets)(body).slice(0, 400)}`)
     }
     if (ctype.includes('text/event-stream')) return this.parseSse(body, method)
     if (!body.trim()) return {}

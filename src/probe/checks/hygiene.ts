@@ -1,5 +1,4 @@
 import type { Check, CheckContext, CheckResult } from '../types.js'
-import { redactSecrets } from '../../redact.js'
 import { result } from './util.js'
 
 const SPEC = 'https://modelcontextprotocol.io/specification/2025-06-18/basic/transports'
@@ -41,7 +40,7 @@ export const stdoutPurityCheck: Check = {
       return [result('hygiene.stdout_purity', 'stdout carries only JSON-RPC', 'skip', 'error', { message: 'stdio only.' })]
     }
 
-    const noise = t.stdoutNoise
+    const noise = t.stdoutNoise.map(ctx.redact)
     if (noise.length === 0) {
       return [
         result('hygiene.stdout_purity', 'stdout carries only JSON-RPC', 'pass', 'error', {
@@ -50,7 +49,7 @@ export const stdoutPurityCheck: Check = {
       ]
     }
 
-    const shown = noise.slice(0, 8).map(redactSecrets)
+    const shown = noise.slice(0, 8)
     const hints = new Set<string>()
     for (const line of noise) {
       const hint = explain(line)

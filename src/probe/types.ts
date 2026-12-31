@@ -37,6 +37,8 @@ export interface CheckContext {
   capabilities: Record<string, unknown>
   protocolVersion: string | null
   options: RunOptions
+  /** Masks credentials. Apply it before clipping anything the server sent. */
+  redact: (text: string) => string
 }
 
 export interface ToolDef {

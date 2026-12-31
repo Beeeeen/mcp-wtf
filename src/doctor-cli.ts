@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { discover } from './discover.js'
 import { diagnoseAll } from './diagnose.js'
 import { diagnoseLogs } from './logs.js'
-import { createRedactor, redactSpecSecrets } from './redact.js'
+import { createRedactor } from './redact.js'
 import { renderTerminal } from './report/terminal.js'
 import { VERSION } from './version.js'
 import type { Diagnosis, ServerSpec, WtfOptions, WtfReport } from './types.js'
@@ -178,12 +178,9 @@ export async function main(argv: string[]): Promise<void> {
       process.exit(2)
     }
     const t0 = Date.now()
-    const found = diagnoseLogs(parsed.logFiles)
-    const { scanned } = found
     // A log says nothing about which of its words are credentials. The configs
     // on this machine do, so their values are masked in the quotes as well.
-    const redactor = createRedactor(discover().specs)
-    const diagnoses = found.diagnoses.map((d) => redactSpecSecrets(d, redactor))
+    const { diagnoses, scanned } = diagnoseLogs(parsed.logFiles, undefined, createRedactor(discover().specs))
     if (scanned.length === 0) {
       process.stderr.write(
         'mcp-wtf: no MCP log files found. Claude Desktop writes them to %APPDATA%\\Claude\\logs (Windows), ~/Library/Logs/Claude (macOS) or ~/.config/Claude/logs (Linux). Point at one with `mcp-wtf --logs <file>`.\n',

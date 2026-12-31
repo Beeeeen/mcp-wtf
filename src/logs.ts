@@ -2,7 +2,7 @@ import { closeSync, existsSync, fstatSync, openSync, readSync, readdirSync, stat
 import { homedir } from 'node:os'
 import { join, win32 } from 'node:path'
 import { classifyStderr } from './diagnose.js'
-import { quoteLine, redactSpecSecrets } from './redact.js'
+import { createRedactor, quoteLine, redactSpecSecrets, type Redactor } from './redact.js'
 import type { Diagnosis, Finding, ServerSpec } from './types.js'
 
 /**
@@ -222,7 +222,7 @@ export function serverTagOf(line: string): string | null {
 }
 
 /** Findings for one log file's recent tail, grouped by the server they name. */
-export function scanLogText(text: string, lines = TAIL_LINES, max = 6): Map<string | null, Finding[]> {
+export function scanLogText(text: string, lines = TAIL_LINES, max = 6, redactor: Redactor = createRedactor()): Map<string | null, Finding[]> {
   const byServer = new Map<string | null, Map<string, Finding>>()
   for (const line of tail(text, lines)) {
     const finding = classifyLogLine(line)
@@ -234,7 +234,7 @@ export function scanLogText(text: string, lines = TAIL_LINES, max = 6): Map<stri
     // and the first occurrence is the one with the useful context around it.
     const key = `${finding.code}|${finding.message}`
     if (seen.has(key) || seen.size >= max) continue
-    seen.set(key, { ...finding, detail: `> ${quoteLine(line)}` })
+    seen.set(key, { ...finding, detail: `> ${quoteLine(line, 200, redactor.text)}` })
   }
 
   const out = new Map<string | null, Finding[]>()
@@ -263,7 +263,7 @@ function verdictOf(findings: Finding[]): Diagnosis['verdict'] {
  * but the shared mcp.log carries every server interleaved, and attributing its
  * lines is the difference between a useful report and a pile of log excerpts.
  */
-export function analyzeLogFile(path: string, host: string, lines = TAIL_LINES): Diagnosis[] {
+export function analyzeLogFile(path: string, host: string, lines = TAIL_LINES, redactor: Redactor = createRedactor()): Diagnosis[] {
   const source = `${host} (${path})`
   const fileServer = serverNameFromLogPath(path)
   const shared = fileServer === '(host log)'
@@ -277,7 +277,7 @@ export function analyzeLogFile(path: string, host: string, lines = TAIL_LINES): 
   }
 
   const grouped = new Map<string, Finding[]>()
-  for (const [tag, findings] of scanLogText(text, lines)) {
+  for (const [tag, findings] of scanLogText(text, lines, undefined, redactor)) {
     // Only the shared log gets to rename its findings; a per-server file is
     // authoritative about whose it is, whatever the lines inside claim.
     const name = shared ? (tag ?? fileServer) : fileServer
@@ -290,7 +290,7 @@ export function analyzeLogFile(path: string, host: string, lines = TAIL_LINES): 
       spec: { name, kind: 'log', sources: [source] },
       verdict: verdictOf(findings),
       findings,
-    }),
+    }, redactor),
   )
 }
 
@@ -299,12 +299,12 @@ export function analyzeLogFile(path: string, host: string, lines = TAIL_LINES): 
  * server can own several files (rotation) and appear in the shared log too, so
  * the results are merged back into one entry per server.
  */
-export function diagnoseLogs(explicit: string[] = [], lines = TAIL_LINES): { diagnoses: Diagnosis[]; scanned: string[] } {
+export function diagnoseLogs(explicit: string[] = [], lines = TAIL_LINES, redactor: Redactor = createRedactor()): { diagnoses: Diagnosis[]; scanned: string[] } {
   const files = explicit.length > 0 ? explicit.map((path) => ({ path, host: 'log file' })) : discoverLogFiles()
   const byName = new Map<string, Diagnosis>()
 
   for (const { path, host } of files) {
-    for (const found of analyzeLogFile(path, host, lines)) {
+    for (const found of analyzeLogFile(path, host, lines, redactor)) {
       const existing = byName.get(found.spec.name)
       if (!existing) {
         byName.set(found.spec.name, found)

@@ -3,9 +3,9 @@ import { createRedactor, redactSpecSecrets, type Redactor } from '../redact.js'
 import { estimateTokens, countToolTokens, wireFormat } from './estimate.js'
 import type { ServerSpec, ServerWeight, ToolDef, ToolWeight, XrayOptions } from './types.js'
 
-function buildTransport(spec: ServerSpec): Transport {
+function buildTransport(spec: ServerSpec, redact: (text: string) => string): Transport {
   if (spec.kind === 'http') {
-    return new HttpTransport({ url: spec.url!, headers: spec.headers })
+    return new HttpTransport({ url: spec.url!, headers: spec.headers, redact })
   }
   return new StdioTransport({
     command: spec.command!,
@@ -56,7 +56,7 @@ export async function weighServer(
 async function weigh(spec: ServerSpec, options: XrayOptions, redactor: Redactor): Promise<ServerWeight> {
   if (spec.unlaunchable) return failed(spec, `not launched: ${spec.unlaunchable}`)
 
-  const transport = buildTransport(spec)
+  const transport = buildTransport(spec, redactor.text)
   const client = new McpClient(transport, options.timeoutMs)
 
   try {
