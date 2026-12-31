@@ -1,4 +1,4 @@
-import { SUPPORTED_PROTOCOL_VERSIONS } from './client/index.js'
+import { newerProtocol, SUPPORTED_PROTOCOL_VERSIONS } from './client/index.js'
 import { createRedactor, quoteLine, redactSecrets, type Redactor } from './redact.js'
 import { VERSION } from './version.js'
 import type { Diagnosis, Finding, ServerSpec, WtfOptions } from './types.js'
@@ -282,6 +282,15 @@ export function serverInfoOf(rpc: Record<string, unknown> | null): Diagnosis['se
   return (result['serverInfo'] as Diagnosis['serverInfo']) ?? {}
 }
 
+export function newerFinding(speaks: string): Finding {
+  return {
+    code: 'protocol.newer_only',
+    severity: 'warn',
+    message: `The server answers, but it only speaks ${speaks}. This version of mcp-wtf cannot check it.`,
+    fix: 'That is not a fault in the server. If your client cannot connect to it either, the client is the one to update.',
+  }
+}
+
 /**
  * Grade one captured response. Returns null when the endpoint answered a
  * correct MCP handshake -- the only outcome that is not a diagnosis.
@@ -289,6 +298,12 @@ export function serverInfoOf(rpc: Record<string, unknown> | null): Diagnosis['se
 export function classifyHttpProbe(probe: HttpProbe, cfg = 'your MCP config file'): Finding | null {
   const { status, url } = probe
   const path = pathOf(url)
+
+  if (status < 300 || status === 400 || status === 404) {
+    const refusal = readRpcBody(probe.body, probe.headers['content-type'] ?? '')?.['error'] as { code?: number; message?: string } | undefined
+    const newer = newerProtocol(refusal)
+    if (newer) return newerFinding(newer)
+  }
 
   if (status >= 300 && status < 400) {
     const location = probe.headers['location']

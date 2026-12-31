@@ -41,7 +41,7 @@ Every MCP server you configure injects its full tool catalog into **every reques
 ## Usage
 
 ```bash
-# find and weigh everything configured on this machine
+# find and weigh everything you have configured
 npx mcp-wtf cost
 
 # just one host's config, or one server
@@ -55,6 +55,7 @@ npx mcp-wtf cost --url http://localhost:3000/mcp
 
 | flag | |
 |---|---|
+| `--project` | also start the servers configured in the current folder; without it they are listed and not counted |
 | `--precise` | exact counts via the free Anthropic `count_tokens` API (needs `ANTHROPIC_API_KEY`) |
 | `--json` | machine-readable report |
 | `--save <file>` | also write the JSON report to a file (a baseline for `--diff`) |
@@ -76,24 +77,24 @@ Claude Code **skills** bill in two parts, and the report keeps them honest: ever
 
 ```bash
 # fail the build when the per-request context bill crosses 8,000 tokens
-npx mcp-wtf cost --budget 8000
+npx mcp-wtf cost --project --budget 8000
 
 # save a baseline on main, diff against it in the PR
-npx mcp-wtf cost --save .xray-baseline.json
-npx mcp-wtf cost --diff .xray-baseline.json
+npx mcp-wtf cost --project --save .xray-baseline.json
+npx mcp-wtf cost --project --diff .xray-baseline.json
 ```
 
-`--diff` tells you exactly what moved: servers added or removed, tools that appeared, disappeared, or got heavier, instruction files that grew. Exit codes are CI-friendly: `0` all measured, `1` some servers failed, `2` usage error, `3` over budget.
+`--diff` tells you exactly what moved: servers added or removed, tools that appeared, disappeared, or got heavier, instruction files that grew. Exit codes are CI-friendly: `0` all measured, `1` some servers failed or were not started, `2` usage error, `3` over budget.
 
 Or as an action, with the report in the job summary:
 
 ```yaml
-- uses: Beeeeen/mcp-wtf/actions/budget@v0.3.3
+- uses: Beeeeen/mcp-wtf/actions/budget@v0.4.0
   with:
     budget: 8000   # max context-window tokens per request
 ```
 
-It takes `config`, `baseline`, `precise` and `version`, and outputs `total` and `report`.
+Without a `config` it starts the servers the repository configures, so use it on repositories whose config you trust. It takes `config`, `baseline`, `precise` and `version`, and outputs `total` and `report`.
 
 ## Exact numbers
 

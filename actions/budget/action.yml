@@ -22,7 +22,7 @@ inputs:
     required: false
     default: 'false'
   version:
-    description: 'mcp-wtf version to run (0.3.0 or later).'
+    description: 'mcp-wtf version to run (0.4.0 or later).'
     required: false
     default: 'latest'
 
@@ -50,7 +50,8 @@ runs:
         # One invocation does it all: weigh, save the report (the next
         # baseline), diff against the previous one, and enforce the budget.
         ARGS=(--budget "$IN_BUDGET" --save mcp-cost-report.json)
-        [ -n "$IN_CONFIG" ] && ARGS+=(--config "$IN_CONFIG")
+        # The workspace is what this measures, so its own servers are started.
+        if [ -n "$IN_CONFIG" ]; then ARGS+=(--config "$IN_CONFIG"); else ARGS+=(--project); fi
         [ "$IN_PRECISE" = "true" ] && ARGS+=(--precise)
         [ -n "$IN_BASELINE" ] && [ -f "$IN_BASELINE" ] && ARGS+=(--diff "$IN_BASELINE")
 

@@ -2,6 +2,32 @@
 
 All notable changes to mcp-wtf. This project follows [semantic versioning](https://semver.org/).
 
+## 0.4.0
+
+### Security
+
+- **Servers configured in the current folder are no longer started unless you ask.** Running `mcp-wtf` or `mcp-wtf cost` in a folder started whatever its `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json` or `.gemini/settings.json` said, so a repository you had just cloned could run commands on your machine. They are now listed as `SKIP` and still checked for mistakes that show without starting them. Pass `--project` to start them; `--config <file>` still starts what is in the file.
+- Servers from your own configs now start in your home folder rather than in the current one, because `npx` prefers a package it finds in the working directory. A `cwd` in the config is respected, servers Claude Code keeps per project start in that project, and with `--project` the current folder is used as before.
+
+**If you run mcp-wtf in CI on a repository's own config, add `--project`.** The budget action does this for you from `@v0.4.0` on. An older `actions/budget@v0.3.x` runs the latest mcp-wtf without the flag and fails with exit code 1 when the repository has servers of its own: update the reference.
+
+### Added
+
+- `${VAR}` and `${VAR:-default}` are filled in from the environment for Claude Code and Gemini CLI configs and for `--config` files, in `test --config` and `cost` too. A variable with neither a value nor a default is named, and the server is not started.
+- A server that only speaks a version of MCP newer than this tool knows is reported as one that cannot be checked. It used to be called broken.
+- `${env:...}`, `${workspaceFolder}` and `${userHome}` are reported as placeholders only the editor can fill in, like `${input:...}`.
+
+### Fixed
+
+- A command that does not exist is reported once. On Windows a second, garbled error followed it.
+- A command is looked up on the `PATH` and in the working directory the config sets.
+- The headline no longer says every server is alive when a config file cannot be read or a server could not be checked.
+
+### Changed
+
+- Exit code `2` also means that nothing was started. In `--json`, `verdict` can be `skipped`, and `skipped` counts those servers.
+- In the library, `ServerSpec.project` marks these servers, and `diagnoseServer`, `diagnoseAll`, `weighServer` and `weighAll` do not start them without `project: true` in the options.
+
 ## 0.3.3
 
 ### Security

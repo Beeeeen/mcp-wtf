@@ -16,11 +16,35 @@ const BADGE: Record<Diagnosis['verdict'], string> = {
   healthy: `${c.green} OK ${c.reset}`,
   warning: `${c.yellow}WARN${c.reset}`,
   broken: `${c.red}DEAD${c.reset}`,
+  skipped: `${c.gray}SKIP${c.reset}`,
 }
 
 function hostsOf(d: Diagnosis): string {
   return [...new Set(d.spec.sources.map((s) => s.split(' (')[0] ?? s))].join(', ')
 }
+
+/** Only claims what was checked: a server nobody started is not alive. */
+function headlineOf(report: WtfReport): string {
+  const skipped = report.skipped ?? 0
+  const n = report.diagnoses.length - skipped
+  const unchecked = report.diagnoses.filter((d) => d.findings.some((f) => UNCHECKED.has(f.code)) && d.verdict === 'warning').length
+  const unreadable = report.configErrors.length
+  const alive = n - unchecked - report.broken
+  const rest: string[] = []
+  if (unchecked > 0) rest.push(`${unchecked} could not be checked`)
+  if (skipped > 0) rest.push(`${skipped} not started`)
+  if (unreadable > 0) rest.push(`${unreadable} config file${unreadable === 1 ? '' : 's'} cannot be read`)
+
+  if (report.broken > 0) {
+    const what = `${report.broken} of ${n} MCP server${n === 1 ? '' : 's'} ${report.broken === 1 ? 'is' : 'are'} broken`
+    return `${[what, ...rest].join(', ')} -- here is exactly why`
+  }
+  if (alive === 0 && rest.length > 0) return rest.join(', ')
+  const all = alive === report.diagnoses.length ? 'all ' : ''
+  return [`${all}${alive} MCP server${alive === 1 ? ' is' : 's are'} alive`, ...rest].join(', ')
+}
+
+const UNCHECKED = new Set(['config.interactive_input', 'config.env_unset', 'protocol.newer_only'])
 
 export function renderTerminal(report: WtfReport): string {
   const lines: string[] = []
@@ -34,9 +58,7 @@ export function renderTerminal(report: WtfReport): string {
     ? dead === 0
       ? `no known failures in the last ${n} log file${n === 1 ? '' : 's'}`
       : `${dead} of ${n} server${n === 1 ? '' : 's'} failed in the logs -- here is what the host wrote down`
-    : dead === 0
-      ? `all ${n} MCP server${n === 1 ? '' : 's'} are alive`
-      : `${dead} of ${n} MCP server${n === 1 ? '' : 's'} ${dead === 1 ? 'is' : 'are'} broken -- here is exactly why`
+    : headlineOf(report)
   lines.push(`  ${c.bold}mcp-wtf${c.reset}  ${headline}`)
   const scanned = logMode ? (report.logsScanned ?? []).length : report.configsSearched.length
   lines.push(
@@ -52,7 +74,7 @@ export function renderTerminal(report: WtfReport): string {
   }
 
   // Broken first -- they are what the user came for.
-  const order: Diagnosis['verdict'][] = ['broken', 'warning', 'healthy']
+  const order: Diagnosis['verdict'][] = ['broken', 'warning', 'healthy', 'skipped']
   for (const verdict of order) {
     for (const d of diagnoses.filter((x) => x.verdict === verdict)) {
       const title =
@@ -84,6 +106,7 @@ export function renderTerminal(report: WtfReport): string {
   if (report.broken) parts.push(`${c.red}${report.broken} broken${c.reset}`)
   if (report.warnings) parts.push(`${c.yellow}${report.warnings} with warnings${c.reset}`)
   if (report.healthy) parts.push(`${c.green}${report.healthy} ${logMode ? 'clean' : 'healthy'}${c.reset}`)
+  if (report.skipped) parts.push(`${c.gray}${report.skipped} not started${c.reset}`)
   lines.push(`  ${c.gray}${'-'.repeat(64)}${c.reset}`)
   lines.push(`  ${parts.join(`${c.gray}  |  ${c.reset}`)}   ${c.gray}${(report.durationMs / 1000).toFixed(1)}s${c.reset}`)
   lines.push('')

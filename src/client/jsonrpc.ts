@@ -31,6 +31,7 @@ export const RPC = {
   METHOD_NOT_FOUND: -32601,
   INVALID_PARAMS: -32602,
   INTERNAL_ERROR: -32603,
+  UNSUPPORTED_PROTOCOL_VERSION: -32022,
 } as const
 
 export class TimeoutError extends Error {

@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { discover } from '../discover.js'
 import { discoverStatics, staticTotal } from './statics.js'
 import { diffReports, renderDiff } from './diff.js'
@@ -25,6 +26,8 @@ const HELP = `
     --save <file>           also write the JSON report to a file
     --top <n>               tools to list per server (default 3)
     --no-static             skip CLAUDE.md / rules / skills weighing
+    --project               also start the servers configured in this folder.
+                            Without it they are listed and not counted
 
   CI
     --budget <tokens>       exit 3 when the per-request total exceeds this
@@ -42,7 +45,7 @@ const HELP = `
     --price <usd>           $ per million input tokens (default 3.00)
 
   EXIT CODES
-    0 all measured   1 some servers failed   2 usage error   3 over budget
+    0 all measured   1 some were not         2 usage error   3 over budget
 
   Configs searched: Claude Desktop, Claude Code, Cursor, Windsurf, VS Code,
   Zed, Cline, Roo Code, Gemini CLI, Codex CLI. Servers appearing in several
@@ -122,6 +125,9 @@ function parseArgs(argv: string[]): Parsed {
         break
       case '--json':
         out.json = true
+        break
+      case '--project':
+        out.options.project = true
         break
       case '--no-static':
         out.noStatic = true
@@ -258,6 +264,9 @@ export async function main(argv: string[]): Promise<void> {
     process.exit(2)
   }
 
+  // See the same line in doctor-cli.ts.
+  if (!parsed.direct && !parsed.config && !parsed.options.project) parsed.options.cwd = homedir()
+
   const t0 = Date.now()
   const servers = await weighAll(specs, parsed.options)
 
@@ -309,7 +318,7 @@ export async function main(argv: string[]): Promise<void> {
     process.stdout.write(renderTerminal(report, parsed.top))
   }
 
-  // 0 all measured; 1 some servers failed; 3 over budget (the CI signal wins).
+  // 0 all measured; 1 some servers failed or were not started; 3 over budget (the CI signal wins).
   if (parsed.budget !== undefined && report.grandTotalTokens > parsed.budget) {
     process.stderr.write(
       `mcp-wtf cost: over budget -- ${report.grandTotalTokens.toLocaleString('en-US')} tokens per request against a budget of ${parsed.budget.toLocaleString('en-US')}\n`,

@@ -1,4 +1,4 @@
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync, existsSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parseTomlSubset } from './toml.js'
@@ -11,15 +11,23 @@ function vscodeUserDir(platform: string, home: string): string {
   return join(home, '.config', 'Code', 'User')
 }
 
+export interface ConfigPath {
+  path: string
+  host: string
+  /** Belongs to the current folder rather than to the user. */
+  project?: boolean
+}
+
 /**
  * Every place the well-known hosts keep their MCP configuration. Three shapes
  * exist in the wild: `mcpServers` (Claude Desktop, Claude Code, Cursor,
  * Windsurf, Gemini CLI, Cline, Roo Code), `servers` (VS Code) and
  * `context_servers` (Zed). Codex CLI is the odd one out with TOML.
  */
-export function knownConfigPaths(platform = process.platform, home = homedir(), cwd = process.cwd()): Array<{ path: string; host: string }> {
-  const paths: Array<{ path: string; host: string }> = []
+export function knownConfigPaths(platform = process.platform, home = homedir(), cwd = process.cwd()): ConfigPath[] {
+  const paths: ConfigPath[] = []
   const push = (path: string, host: string) => paths.push({ path, host })
+  const pushProject = (path: string, host: string) => paths.push({ path, host, project: true })
 
   if (platform === 'win32') {
     const appdata = process.env['APPDATA'] ?? join(home, 'AppData', 'Roaming')
@@ -44,14 +52,14 @@ export function knownConfigPaths(platform = process.platform, home = homedir(), 
   push(join(vscode, 'globalStorage', 'rooveterinaryinc.roo-cline', 'settings', 'mcp_settings.json'), 'Roo Code')
 
   push(join(home, '.claude.json'), 'Claude Code')
-  push(join(cwd, '.mcp.json'), 'Claude Code (project)')
+  pushProject(join(cwd, '.mcp.json'), 'Claude Code (project)')
   push(join(home, '.cursor', 'mcp.json'), 'Cursor')
-  push(join(cwd, '.cursor', 'mcp.json'), 'Cursor (project)')
+  pushProject(join(cwd, '.cursor', 'mcp.json'), 'Cursor (project)')
   push(join(home, '.codeium', 'windsurf', 'mcp_config.json'), 'Windsurf')
   push(join(home, '.gemini', 'settings.json'), 'Gemini CLI')
-  push(join(cwd, '.gemini', 'settings.json'), 'Gemini CLI (project)')
+  pushProject(join(cwd, '.gemini', 'settings.json'), 'Gemini CLI (project)')
   push(join(home, '.codex', 'config.toml'), 'Codex CLI')
-  push(join(cwd, '.vscode', 'mcp.json'), 'VS Code (workspace)')
+  pushProject(join(cwd, '.vscode', 'mcp.json'), 'VS Code (workspace)')
   return paths
 }
 
@@ -190,7 +198,7 @@ function toSpec(name: string, raw: RawEntry, source: string): ServerSpec | null 
         if (['string', 'number', 'boolean'].includes(typeof value)) headers[key] = String(value)
       }
     }
-    return { name, kind: 'http', url, headers, sources }
+    return withPlaceholders({ name, kind: 'http', url, headers, sources }, [url, ...Object.values(headers)])
   }
 
   const flat = flatten(raw)
@@ -217,13 +225,20 @@ function toSpec(name: string, raw: RawEntry, source: string): ServerSpec | null 
     sources,
   }
 
-  // VS Code configs can reference interactive inputs (${input:apiKey}); those
-  // servers cannot be launched non-interactively, but they should still show
-  // up in the report rather than silently vanish.
-  const joined = [flat.command, ...args, JSON.stringify(spec.env)].join(' ')
-  if (joined.includes('${input:')) {
-    spec.unlaunchable = 'uses ${input:...} placeholders that need interactive values'
-  }
+  return withPlaceholders(spec, [flat.command, ...args, ...Object.values(env), spec.cwd ?? ''])
+}
+
+/** `${input:apiKey}`, `${workspaceFolder}`: only the editor knows what these stand for. */
+const EDITOR_PLACEHOLDER = /\$\{(?:(input|env|config|command):(?!-)[^}]*|workspaceFolder(?:Basename)?(?::[^}]*)?|userHome|pathSeparator|\/)\}/
+
+/**
+ * Servers with such a placeholder cannot be launched from here, but they
+ * should still show up in the report rather than silently vanish.
+ */
+function withPlaceholders(spec: ServerSpec, values: string[]): ServerSpec {
+  const found = values.map((value) => EDITOR_PLACEHOLDER.exec(value)).find(Boolean)
+  if (found?.[1] === 'input') spec.unlaunchable = 'uses ${input:...} placeholders that need interactive values'
+  else if (found) spec.unlaunchable = `uses ${found[1] ? `\${${found[1]}:...}` : found[0]}, which only the editor can fill in`
   return spec
 }
 
@@ -244,11 +259,13 @@ export function readConfigFile(path: string, host: string): ServerSpec[] {
   const out: ServerSpec[] = []
   const source = `${host} (${path})`
 
-  const collect = (block: unknown) => {
+  const collect = (block: unknown, defaultCwd?: string) => {
     if (!block || typeof block !== 'object' || Array.isArray(block)) return
     for (const [name, entry] of Object.entries(block as Record<string, RawEntry>)) {
       const spec = toSpec(name, entry ?? {}, source)
-      if (spec) out.push(spec)
+      if (!spec) continue
+      if (defaultCwd && spec.kind === 'stdio') spec.defaultCwd = defaultCwd
+      out.push(spec)
     }
   }
 
@@ -260,8 +277,8 @@ export function readConfigFile(path: string, host: string): ServerSpec[] {
   // Claude Code also nests per-project servers under `projects`.
   const projects = parsed['projects']
   if (projects && typeof projects === 'object' && !Array.isArray(projects)) {
-    for (const proj of Object.values(projects as Record<string, Record<string, unknown>>)) {
-      collect(proj?.['mcpServers'])
+    for (const [dir, proj] of Object.entries(projects as Record<string, Record<string, unknown>>)) {
+      collect(proj?.['mcpServers'], existsSync(dir) ? dir : undefined)
     }
   }
   return out
@@ -278,7 +295,7 @@ export function discover(explicitConfig?: string): {
   configsSearched: string[]
   configErrors: Array<{ path: string; error: string }>
 } {
-  const candidates = explicitConfig
+  const candidates: ConfigPath[] = explicitConfig
     ? [{ path: explicitConfig, host: 'config' }]
     : knownConfigPaths()
 
@@ -286,8 +303,14 @@ export function discover(explicitConfig?: string): {
   const configErrors: Array<{ path: string; error: string }> = []
   const byIdentity = new Map<string, ServerSpec>()
 
-  for (const { path, host } of candidates) {
+  // In the home folder, the user's own config and the project's are one file.
+  const seen = new Set<string>()
+
+  for (const { path, host, project } of candidates) {
     if (!existsSync(path)) continue
+    const file = realpathSync(path)
+    if (seen.has(file)) continue
+    seen.add(file)
     configsSearched.push(path)
     try {
       parseConfig(path)
@@ -307,9 +330,18 @@ export function discover(explicitConfig?: string): {
         spec.kind === 'http'
           ? `http|${spec.url}|${headerKey}`
           : `stdio|${spec.command}|${(spec.args ?? []).join(' ')}|${envKey}|${spec.cwd ?? ''}`
+      if (project) spec.project = true
       const existing = byIdentity.get(identity)
-      if (existing) existing.sources.push(...spec.sources)
-      else byIdentity.set(identity, spec)
+      if (!existing) {
+        byIdentity.set(identity, spec)
+        continue
+      }
+      existing.sources.push(...spec.sources)
+      // Also in the user's own config: then it is theirs, wherever else it is.
+      if (existing.project && !project) {
+        delete existing.project
+        if (spec.defaultCwd) existing.defaultCwd = spec.defaultCwd
+      }
     }
   }
   return { specs: [...byIdentity.values()], configsSearched, configErrors }

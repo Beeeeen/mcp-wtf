@@ -1,6 +1,7 @@
 import type { Transport } from './transport.js'
-import type { JsonRpcResponse } from './jsonrpc.js'
+import type { JsonRpcError, JsonRpcResponse } from './jsonrpc.js'
 import type { ToolDef } from '../types.js'
+import { RPC } from './jsonrpc.js'
 import { VERSION } from '../version.js'
 
 export { StdioTransport } from './stdio.js'
@@ -9,6 +10,23 @@ export type { Transport } from './transport.js'
 
 /** Versions we will negotiate, newest first. */
 export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05']
+
+/**
+ * From 2026-07-28 on, MCP has no initialize request, and a server that speaks
+ * nothing older turns it down. That is no fault in the server, but there is
+ * nothing this client can check either. Returns null for any other refusal,
+ * and otherwise what the server speaks, for use in a sentence.
+ */
+export function newerProtocol(error: Partial<JsonRpcError> | undefined): string | null {
+  if (!error) return null
+  const supported = (error.data as { supported?: unknown } | undefined)?.supported
+  const asked = SUPPORTED_PROTOCOL_VERSIONS[0]!
+  const named = (Array.isArray(supported) ? supported.join(' ') : String(error.message ?? '').replaceAll(asked, '')).match(/\b20\d\d-\d\d-\d\d\b/g) ?? []
+  const newer = named.length > 0 && named.every((version) => version > asked)
+  const says = error.code === RPC.UNSUPPORTED_PROTOCOL_VERSION || error.code === RPC.METHOD_NOT_FOUND
+  if (!newer && !(says && named.length === 0)) return null
+  return newer ? `a newer version of MCP (${[...new Set(named)].join(', ')})` : 'a newer version of MCP, without the initialize request'
+}
 
 export interface HandshakeResult {
   raw: JsonRpcResponse

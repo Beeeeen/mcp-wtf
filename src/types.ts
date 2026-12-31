@@ -35,9 +35,14 @@ export interface ServerSpec {
   headers?: Record<string, string>
   sources: string[]
   unlaunchable?: string
+  /** Only found in a config inside the current folder, which someone else may have written. */
+  project?: boolean
+  /** Where its host starts it when the config has no `cwd`. */
+  defaultCwd?: string
 }
 
-export type Verdict = 'healthy' | 'broken' | 'warning'
+/** `skipped`: found in the current folder's config and not started. */
+export type Verdict = 'healthy' | 'broken' | 'warning' | 'skipped'
 
 export interface Finding {
   /** Stable dotted id, e.g. `cmd.not_found`. */
@@ -64,6 +69,10 @@ export interface Diagnosis {
 export interface WtfOptions {
   timeoutMs: number
   concurrency: number
+  /** Also start and contact servers marked `project`. */
+  project?: boolean
+  /** Where to start servers that have no working directory of their own. */
+  cwd?: string
 }
 
 export interface WtfReport {
@@ -77,5 +86,7 @@ export interface WtfReport {
   healthy: number
   broken: number
   warnings: number
+  /** Servers from the current folder's configs, listed and not started. */
+  skipped?: number
   durationMs: number
 }

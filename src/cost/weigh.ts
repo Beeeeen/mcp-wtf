@@ -1,9 +1,10 @@
-import { McpClient, StdioTransport, HttpTransport, type Transport } from '../client/index.js'
-import { createRedactor, redactSpecSecrets, type Redactor } from '../redact.js'
+import { McpClient, newerProtocol, StdioTransport, HttpTransport, type Transport } from '../client/index.js'
+import { expandSpec, redactorFor, unsetFinding } from '../expand.js'
+import { redactSpecSecrets, type Redactor } from '../redact.js'
 import { estimateTokens, countToolTokens, wireFormat } from './estimate.js'
 import type { ServerSpec, ServerWeight, ToolDef, ToolWeight, XrayOptions } from './types.js'
 
-function buildTransport(spec: ServerSpec, redact: (text: string) => string): Transport {
+function buildTransport(spec: ServerSpec, redact: (text: string) => string, cwd?: string): Transport {
   if (spec.kind === 'http') {
     return new HttpTransport({ url: spec.url!, headers: spec.headers, redact })
   }
@@ -11,7 +12,7 @@ function buildTransport(spec: ServerSpec, redact: (text: string) => string): Tra
     command: spec.command!,
     args: spec.args ?? [],
     env: spec.env,
-    cwd: spec.cwd,
+    cwd: spec.cwd ?? spec.defaultCwd ?? cwd,
   })
 }
 
@@ -48,15 +49,20 @@ const failed = (spec: ServerSpec, error: string): ServerWeight => ({
 export async function weighServer(
   spec: ServerSpec,
   options: XrayOptions,
-  redactor: Redactor = createRedactor([spec]),
+  redactor: Redactor = redactorFor([spec]),
 ): Promise<ServerWeight> {
   return redactSpecSecrets(await weigh(spec, options, redactor), redactor)
 }
 
 async function weigh(spec: ServerSpec, options: XrayOptions, redactor: Redactor): Promise<ServerWeight> {
+  if (spec.project && !options.project) {
+    return { ...failed(spec, 'not started: from a config in the current folder. If you trust it, run again with --project'), skipped: true }
+  }
   if (spec.unlaunchable) return failed(spec, `not launched: ${spec.unlaunchable}`)
+  const { spec: expanded, unset } = expandSpec(spec)
+  if (unset.length > 0) return failed(spec, `not launched: ${unsetFinding(unset).message}`)
 
-  const transport = buildTransport(spec, redactor.text)
+  const transport = buildTransport(expanded, redactor.text, options.cwd)
   const client = new McpClient(transport, options.timeoutMs)
 
   try {
@@ -78,6 +84,8 @@ async function weigh(spec: ServerSpec, options: XrayOptions, redactor: Redactor)
 
   if (handshake.raw.error) {
     await client.close()
+    const newer = newerProtocol(handshake.raw.error)
+    if (newer) return failed(spec, `cannot be measured yet: it only speaks ${newer}`)
     return failed(spec, `initialize failed: ${handshake.raw.error.code} ${handshake.raw.error.message}`)
   }
   client.notifyInitialized()
@@ -136,7 +144,7 @@ async function weigh(spec: ServerSpec, options: XrayOptions, redactor: Redactor)
 /** Weigh every server with bounded concurrency, preserving input order. */
 export async function weighAll(specs: ServerSpec[], options: XrayOptions): Promise<ServerWeight[]> {
   const results: ServerWeight[] = new Array(specs.length)
-  const redactor = createRedactor(specs)
+  const redactor = redactorFor(specs)
   let next = 0
   const workers = Array.from({ length: Math.max(1, Math.min(options.concurrency, specs.length)) }, async () => {
     for (;;) {

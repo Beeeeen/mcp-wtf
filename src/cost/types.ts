@@ -16,6 +16,8 @@ export interface ServerWeight {
   ok: boolean
   /** Why the measurement failed, when it did. */
   error?: string
+  /** Not started, because it comes from a config in the current folder. */
+  skipped?: boolean
   connectMs?: number
   serverInfo?: { name?: string; version?: string } | null
   protocolVersion?: string | null
@@ -45,6 +47,10 @@ export interface XrayOptions {
   /** How many tools to show per server in the report. */
   top: number
   concurrency: number
+  /** Also start and contact servers marked `project`. */
+  project?: boolean
+  /** Where to start servers that have no working directory of their own. */
+  cwd?: string
 }
 
 /**

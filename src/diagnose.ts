@@ -1,8 +1,9 @@
 import { existsSync, statSync } from 'node:fs'
-import { delimiter, isAbsolute, join } from 'node:path'
-import { McpClient, StdioTransport, type Transport } from './client/index.js'
-import { createRedactor, redactSpecSecrets, type Redactor } from './redact.js'
-import { probeRemote } from './remote.js'
+import { delimiter, isAbsolute, join, resolve } from 'node:path'
+import { McpClient, newerProtocol, StdioTransport, type Transport } from './client/index.js'
+import { expandSpec, redactorFor, unsetFinding } from './expand.js'
+import { redactSpecSecrets, type Redactor } from './redact.js'
+import { newerFinding, probeRemote } from './remote.js'
 import type { Diagnosis, Finding, ServerSpec, WtfOptions } from './types.js'
 
 // ---------------------------------------------------------------------------
@@ -22,9 +23,9 @@ const SECRET_KEY = /(token|key|secret|password|credential|auth)/i
  * Resolve a command the way the OS launcher will, so "it works in my
  * terminal" stops being a mystery. On Windows this must honour PATHEXT --
  * `npx` is really `npx.cmd`, and GUI-launched hosts often have a different
- * PATH than the user's shell.
+ * PATH than the user's shell. A relative path starts from `cwd`.
  */
-export function resolveCommand(command: string, env: NodeJS.ProcessEnv = process.env): string | null {
+export function resolveCommand(command: string, env: NodeJS.ProcessEnv = process.env, cwd?: string): string | null {
   const exts =
     process.platform === 'win32'
       ? (env['PATHEXT'] ?? '.COM;.EXE;.BAT;.CMD').split(';').map((e) => e.toLowerCase())
@@ -39,8 +40,9 @@ export function resolveCommand(command: string, env: NodeJS.ProcessEnv = process
   }
 
   if (isAbsolute(command) || command.includes('/') || command.includes('\\')) {
-    if (isFile(command)) return command
-    for (const ext of exts) if (ext && isFile(command + ext)) return command + ext
+    const file = cwd ? resolve(cwd, command) : command
+    if (isFile(file)) return file
+    for (const ext of exts) if (ext && isFile(file + ext)) return file + ext
     return null
   }
 
@@ -52,6 +54,15 @@ export function resolveCommand(command: string, env: NodeJS.ProcessEnv = process
   }
   return null
 }
+
+/** The PATH the server is looked up on: its own, when the config sets one. */
+function pathFor(spec: ServerSpec): string {
+  const own = Object.entries(spec.env ?? {}).find(([key]) => (process.platform === 'win32' ? key.toUpperCase() : key) === 'PATH')
+  return own?.[1] ?? process.env['PATH'] ?? ''
+}
+
+/** Looking at `\\host\share` signs in to that host, which is contacting it. */
+const isNetworkPath = (path: string) => process.platform === 'win32' && /^[\\/]{2}/.test(path)
 
 function configFileOf(spec: ServerSpec): string {
   const m = spec.sources[0]?.match(/\((.+)\)$/)
@@ -114,23 +125,25 @@ function remoteStaticChecks(spec: ServerSpec, cfg: string): Finding[] {
   return findings
 }
 
-export function staticChecks(spec: ServerSpec, redactor: Redactor = createRedactor([spec])): Finding[] {
+export function staticChecks(spec: ServerSpec, redactor: Redactor = redactorFor([spec])): Finding[] {
   return redactor.deep(checkSpec(spec))
 }
 
-function checkSpec(spec: ServerSpec): Finding[] {
+function checkSpec(written: ServerSpec): Finding[] {
   const findings: Finding[] = []
-  const cfg = configFileOf(spec)
+  const cfg = configFileOf(written)
+  const { spec, unset } = expandSpec(written)
 
   if (spec.unlaunchable) {
     findings.push({
       code: 'config.interactive_input',
       severity: 'warn',
       message: `This entry ${spec.unlaunchable}.`,
-      fix: 'VS Code fills these in interactively. Other hosts (and mcp-wtf) cannot; replace the placeholder with the real value to test it here.',
+      fix: 'The editor fills these in when it starts the server. Other hosts (and mcp-wtf) cannot; replace the placeholder with the real value to test it here.',
     })
     return findings
   }
+  if (unset.length > 0) return [unsetFinding(unset)]
 
   if (spec.kind === 'http') return remoteStaticChecks(spec, cfg)
   if (spec.kind !== 'stdio') return findings
@@ -149,8 +162,10 @@ function checkSpec(spec: ServerSpec): Finding[] {
     return findings
   }
 
-  const resolved = resolveCommand(command)
-  if (!resolved) {
+  const path = pathFor(spec)
+  const cwd = spec.cwd ?? spec.defaultCwd
+  const offLimits = spec.project && [command, cwd ?? '', ...path.split(delimiter)].some(isNetworkPath)
+  if (!offLimits && !resolveCommand(command, { ...process.env, PATH: path }, cwd)) {
     const hint =
       command === 'npx' || command === 'node'
         ? 'Node.js is not on the PATH this process sees. GUI apps on macOS and Windows often get a much shorter PATH than your terminal -- use the absolute path to the binary (run `which npx` / `where npx` in your terminal and paste the result), or launch the host from a terminal.'
@@ -164,7 +179,7 @@ function checkSpec(spec: ServerSpec): Finding[] {
       severity: 'fatal',
       message: `Command not found: "${command}". This produces the classic "spawn ${command} ENOENT" error.`,
       fix: hint,
-      detail: `PATH has ${(process.env['PATH'] ?? '').split(delimiter).length} entries; none contains ${command}${process.platform === 'win32' ? ' (checked with PATHEXT)' : ''}.`,
+      detail: `PATH has ${path.split(delimiter).length} entries; none contains ${command}${process.platform === 'win32' ? ' (checked with PATHEXT)' : ''}.`,
     })
   }
 
@@ -187,7 +202,7 @@ function checkSpec(spec: ServerSpec): Finding[] {
     }
   }
 
-  if (spec.cwd && !existsSync(spec.cwd)) {
+  if (spec.cwd && !offLimits && !existsSync(spec.cwd)) {
     findings.push({
       code: 'config.cwd_missing',
       severity: 'fatal',
@@ -309,7 +324,7 @@ async function liveCheck(spec: ServerSpec, options: WtfOptions, redactor: Redact
     command: spec.command!,
     args: spec.args ?? [],
     env: spec.env,
-    cwd: spec.cwd,
+    cwd: spec.cwd ?? spec.defaultCwd ?? options.cwd,
   })
   const client = new McpClient(transport, options.timeoutMs)
 
@@ -376,6 +391,11 @@ async function liveCheck(spec: ServerSpec, options: WtfOptions, redactor: Redact
   }
   const connectMs = Date.now() - t0
 
+  const newer = newerProtocol(handshake.raw.error)
+  if (newer) {
+    await client.close()
+    return { findings: [...findings, newerFinding(newer)] }
+  }
   if (handshake.raw.error) {
     findings.push({
       code: 'handshake.rejected',
@@ -442,43 +462,39 @@ function verdictOf(findings: Finding[]): Diagnosis['verdict'] {
 export async function diagnoseServer(
   spec: ServerSpec,
   options: WtfOptions,
-  redactor: Redactor = createRedactor([spec]),
+  redactor: Redactor = redactorFor([spec]),
 ): Promise<Diagnosis> {
   return redactSpecSecrets(await diagnose(spec, options, redactor), redactor)
 }
 
 async function diagnose(spec: ServerSpec, options: WtfOptions, redactor: Redactor): Promise<Diagnosis> {
   const findings = checkSpec(spec)
-  const fatalAlready = findings.some((f) => f.severity === 'fatal')
+  const { spec: expanded, unset } = expandSpec(spec)
 
-  // Static fatals make the live attempt pointless and its errors redundant --
-  // except cmd.not_found, where actually trying confirms the diagnosis cheaply.
-  if (!fatalAlready || findings.every((f) => f.code === 'cmd.not_found')) {
-    if (!spec.unlaunchable) {
-      const live = await liveCheck(spec, options, redactor)
-      // If the static check already named the cause, drop the vaguer spawn echo.
-      const filtered = fatalAlready ? live.findings.filter((f) => f.code !== 'spawn.failed') : live.findings
-      findings.push(...filtered)
-      if (live.serverInfo !== undefined) {
-        return {
-          spec,
-          verdict: verdictOf(findings),
-          findings,
-          serverInfo: live.serverInfo,
-          toolCount: live.toolCount,
-          connectMs: live.connectMs,
-        }
-      }
-    }
+  // A static fatal makes the live attempt pointless and its errors redundant.
+  if (verdictOf(findings) === 'broken') return { spec, verdict: 'broken', findings }
+
+  // Opening a folder is not consent to run what its config says.
+  if (spec.project && !options.project) {
+    findings.push({
+      code: 'config.project_not_started',
+      severity: 'info',
+      message: 'Not started: this server comes from a config in the current folder.',
+      fix: 'If you trust this folder, run again with --project.',
+    })
+    return { spec, verdict: 'skipped', findings }
   }
+  if (spec.unlaunchable || unset.length > 0) return { spec, verdict: verdictOf(findings), findings }
 
-  return { spec, verdict: verdictOf(findings), findings }
+  const { findings: seen, ...live } = await liveCheck(expanded, options, redactor)
+  findings.push(...seen)
+  return { spec, verdict: verdictOf(findings), findings, ...(live.serverInfo !== undefined ? live : {}) }
 }
 
 export async function diagnoseAll(specs: ServerSpec[], options: WtfOptions): Promise<Diagnosis[]> {
   const results: Diagnosis[] = new Array(specs.length)
   // One redactor for all: a server can print what belongs to another one.
-  const redactor = createRedactor(specs)
+  const redactor = redactorFor(specs)
   let next = 0
   const workers = Array.from({ length: Math.max(1, Math.min(options.concurrency, specs.length)) }, async () => {
     for (;;) {

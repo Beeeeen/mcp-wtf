@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { discover } from './discover.js'
 import { diagnoseAll } from './diagnose.js'
 import { diagnoseLogs } from './logs.js'
@@ -9,7 +10,7 @@ import type { Diagnosis, ServerSpec, WtfOptions, WtfReport } from './types.js'
 
 const HELP = `
   mcp-wtf ${VERSION}
-  Your MCP server won't connect. Find out why in 10 seconds.
+  Your MCP server won't connect. Find out why in seconds.
 
   USAGE
     mcp-wtf                         diagnose every configured MCP server
@@ -28,6 +29,10 @@ const HELP = `
 
   OPTIONS
     --header "Name: value"  sent with --url; repeatable
+    --project               also start the servers configured in this folder
+                            (.mcp.json, .cursor, .vscode, .gemini). Without it
+                            they are listed and not started: a folder you just
+                            cloned should not get to run commands
     --json                  machine-readable report
     --timeout <ms>          per-server handshake timeout (default 15000)
     --concurrency <n>       servers checked at once (default 4)
@@ -37,7 +42,8 @@ const HELP = `
     the command             actually resolvable on PATH (with PATHEXT on
                             Windows) -- the source of "spawn npx ENOENT"
     the environment         placeholder API keys ("YOUR_KEY_HERE"), empty
-                            secrets, \${input:...} entries
+                            secrets, unset \${VAR} references, \${input:...}
+                            entries
     the launch              crashes on start, missing modules, missing
                             packages, ports already in use, rejected keys
     the protocol            handshake completes, stdout carries only JSON
@@ -49,7 +55,8 @@ const HELP = `
     host logs               the same signatures, read out of the log files
                             Claude Desktop already wrote
 
-  Exit codes: 0 all healthy, 1 something is broken, 2 could not run.
+  Exit codes: 0 nothing broken, 1 something is broken, 2 could not run, or
+  nothing was started.
 
   Configs searched: Claude Desktop, Claude Code (~/.claude.json, ./.mcp.json),
   Cursor, Windsurf, VS Code, Cline, Roo Code, Gemini CLI, Zed, Codex CLI.
@@ -102,6 +109,9 @@ export function parseArgs(argv: string[]): Parsed {
       case '-v':
       case '--version':
         out.version = true
+        break
+      case '--project':
+        out.options.project = true
         break
       case '--json':
         out.json = true
@@ -168,7 +178,9 @@ export async function main(argv: string[]): Promise<void> {
   const emit = (report: WtfReport): void => {
     if (parsed.json) process.stdout.write(JSON.stringify(report, null, 2) + '\n')
     else process.stdout.write(renderTerminal(report))
-    process.exit(report.broken > 0 || report.configErrors.length > 0 ? 1 : 0)
+    if (report.broken > 0 || report.configErrors.length > 0) process.exit(1)
+    // Nothing was looked at, which must not pass for a clean bill of health.
+    process.exit(report.skipped && report.skipped === report.diagnoses.length ? 2 : 0)
   }
 
   if (parsed.logs) {
@@ -236,6 +248,10 @@ export async function main(argv: string[]): Promise<void> {
     process.exit(2)
   }
 
+  // npx and friends prefer what they find in the working directory, so servers
+  // from the user's own config do not run inside a folder that is not trusted.
+  if (!parsed.direct && !parsed.config && !parsed.options.project) parsed.options.cwd = homedir()
+
   const t0 = Date.now()
   const diagnoses: Diagnosis[] = await diagnoseAll(specs, parsed.options)
 
@@ -247,6 +263,7 @@ export async function main(argv: string[]): Promise<void> {
     healthy: diagnoses.filter((d) => d.verdict === 'healthy').length,
     broken: diagnoses.filter((d) => d.verdict === 'broken').length,
     warnings: diagnoses.filter((d) => d.verdict === 'warning').length,
+    skipped: diagnoses.filter((d) => d.verdict === 'skipped').length,
     durationMs: Date.now() - t0,
   })
 }

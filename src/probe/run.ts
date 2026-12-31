@@ -1,4 +1,4 @@
-import { McpClient, StdioTransport, HttpTransport, type Transport } from '../client/index.js'
+import { McpClient, newerProtocol, StdioTransport, HttpTransport, type Transport } from '../client/index.js'
 import { createRedactor } from '../redact.js'
 import { allChecks, selectChecks } from './checks/index.js'
 import { result } from './checks/util.js'
@@ -121,6 +121,18 @@ export async function run(
         ]
           .filter(Boolean)
           .join('\n\n') || undefined,
+      }),
+    )
+    await client.close()
+    return finish()
+  }
+
+  const newer = newerProtocol(handshake.raw.error)
+  if (newer) {
+    emit(
+      result('connect', 'Server completes the initialize handshake', 'skip', 'info', {
+        message: `Not tested: the server only speaks ${newer}, which these tests do not cover yet.`,
+        ms: handshake.ms,
       }),
     )
     await client.close()

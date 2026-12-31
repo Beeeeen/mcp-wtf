@@ -51,7 +51,8 @@ function tokensLabel(w: ServerWeight): string {
 export function renderTerminal(report: XrayReport, top = 3): string {
   const lines: string[] = []
   const measured = report.servers.filter((s) => s.ok)
-  const broken = report.servers.filter((s) => !s.ok)
+  const broken = report.servers.filter((s) => !s.ok && !s.skipped)
+  const skipped = report.servers.filter((s) => s.skipped)
   const ranked = [...measured].sort((a, b) => b.taxTokens - a.taxTokens)
   const total = report.totalTaxTokens
   const statics = report.staticFiles ?? []
@@ -65,7 +66,7 @@ export function renderTerminal(report: XrayReport, top = 3): string {
   )
   const cfgs = report.configsSearched.length
   lines.push(
-    `  ${c.gray}${cfgs} config${cfgs === 1 ? '' : 's'} searched, ${report.servers.length} server${report.servers.length === 1 ? '' : 's'} found, ${measured.length} measured${broken.length ? `, ${broken.length} failed` : ''}${c.reset}`,
+    `  ${c.gray}${cfgs} config${cfgs === 1 ? '' : 's'} searched, ${report.servers.length} server${report.servers.length === 1 ? '' : 's'} found, ${measured.length} measured${broken.length ? `, ${broken.length} failed` : ''}${skipped.length ? `, ${skipped.length} not started` : ''}${c.reset}`,
   )
   lines.push('')
 
@@ -105,7 +106,10 @@ export function renderTerminal(report: XrayReport, top = 3): string {
   for (const w of broken) {
     lines.push(`  ${c.red}failed${c.reset}  ${c.bold}${w.spec.name}${c.reset}  ${c.gray}${w.error}${c.reset}`)
   }
-  if (broken.length) lines.push('')
+  for (const w of skipped) {
+    lines.push(`  ${c.yellow}not counted${c.reset}  ${c.bold}${w.spec.name}${c.reset}  ${c.gray}${w.error}${c.reset}`)
+  }
+  if (broken.length + skipped.length) lines.push('')
 
   // The other half of the bill: files the hosts inject without any MCP.
   if (statics.length > 0) {

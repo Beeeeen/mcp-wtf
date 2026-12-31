@@ -3,6 +3,7 @@ import { run, exitCodeFor, type TargetSpec } from './run.js'
 import { renderTerminal } from './report/terminal.js'
 import { renderJUnit } from './report/junit.js'
 import { readConfigFile } from '../discover.js'
+import { expandSpec } from '../expand.js'
 import { VERSION } from '../version.js'
 import type { RunOptions } from './types.js'
 
@@ -220,12 +221,14 @@ function resolveFromConfig(path: string, name: string | null): { target: TargetS
   if (!name && specs.length > 1) {
     return { error: `${path} defines ${specs.length} servers. Pick one with --server <name>: ${names.join(', ')}` }
   }
-  const spec = name ? specs.find((s) => s.name === name) : specs[0]
-  if (!spec) return { error: `No server named "${name}" in ${path}. Available: ${names.join(', ')}` }
+  const written = name ? specs.find((s) => s.name === name) : specs[0]
+  if (!written) return { error: `No server named "${name}" in ${path}. Available: ${names.join(', ')}` }
+  const { spec, unset } = expandSpec(written)
+  if (unset.length > 0) return { error: `Server "${spec.name}" needs environment variables that are not set: ${unset.join(', ')}` }
   if (spec.unlaunchable) return { error: `Server "${spec.name}" cannot be launched: ${spec.unlaunchable}` }
 
   if (spec.kind === 'http') return { target: { kind: 'http', url: spec.url, headers: spec.headers } }
-  return { target: { kind: 'stdio', command: spec.command, args: spec.args, env: spec.env, cwd: spec.cwd } }
+  return { target: { kind: 'stdio', command: spec.command, args: spec.args, env: spec.env, cwd: spec.cwd ?? spec.defaultCwd } }
 }
 
 export async function main(argv: string[]): Promise<void> {
@@ -272,7 +275,7 @@ export async function main(argv: string[]): Promise<void> {
   }
 
   // Nothing ran at all: distinguish "server is broken" from "could not start".
-  if (report.results.length === 1 && report.results[0]?.id === 'connect' && report.results[0].status === 'fail') {
+  if (report.results.length === 1 && report.results[0]?.id === 'connect' && report.results[0].status !== 'pass') {
     process.exit(2)
   }
   process.exit(exitCodeFor(report, parsed.options.strict ?? false))

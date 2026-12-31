@@ -1,7 +1,7 @@
 {
   "name": "mcp-wtf",
-  "version": "0.3.3",
-  "description": "Your MCP server won't connect. Find out why in 10 seconds. Also weighs the context-window tokens your MCP servers add to every request, and runs conformance tests against servers you build. Reads Claude Desktop, Claude Code, Cursor, VS Code, Cline, Zed, Gemini CLI and Codex CLI configs. Zero dependencies.",
+  "version": "0.4.0",
+  "description": "Your MCP server won't connect. Find out why in seconds. Also weighs the context-window tokens your MCP servers add to every request, and runs conformance tests against servers you build. Reads Claude Desktop, Claude Code, Cursor, VS Code, Cline, Zed, Gemini CLI and Codex CLI configs. Zero dependencies.",
   "keywords": [
     "mcp",
     "model-context-protocol",

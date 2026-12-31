@@ -83,6 +83,15 @@ export class HttpTransport implements Transport {
     const body = await res.text()
 
     if (!res.ok) {
+      // The refusal of a protocol version is a 400 with the reason in the body.
+      if (method === 'initialize' && res.status === 400) {
+        try {
+          const reply = JSON.parse(body) as JsonRpcResponse
+          if (typeof reply?.error?.code === 'number') return reply
+        } catch {
+          /* Not JSON-RPC: reported as the HTTP error it is. */
+        }
+      }
       throw new TransportClosedError(`HTTP ${res.status} ${res.statusText} from ${this.opts.url}: ${(this.opts.redact ?? redactSecrets)(body).slice(0, 400)}`)
     }
     if (ctype.includes('text/event-stream')) return this.parseSse(body, method)
