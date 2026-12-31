@@ -104,8 +104,9 @@ All three OS layouts, and the JSONC these files are actually written in — comm
 ## Safety
 
 - mcp-wtf launches your servers exactly as configured, performs the MCP handshake, lists their tools, and shuts them down. **It never invokes a tool.**
-- Env values from your configs are passed to the servers they belong to and are **never printed** — reports name the offending *key*, never the value. The same goes for `headers` on a remote server, in `--json` output too.
-- Log lines and HTTP response bodies are quoted back at you **redacted**: values after `Authorization:` / `api_key=` / `*_TOKEN=`, and anything shaped like a token (`ghp_…`, `sk-…`, `xox…`, JWTs, long hex and base64 runs). A report is safe to paste into a bug report without reading it first.
+- Credentials from your configs — in `env`, `headers`, arguments and URLs — are passed to the servers they belong to and **masked in every report**, `--json` and saved files included. Reports name the offending *key*, not the value.
+- Server output, log lines and HTTP responses are quoted with those same values masked, along with anything that looks like a credential: values after `Authorization:` / `api_key=` / `*_TOKEN=`, the login part of a connection string, and token shapes (`ghp_…`, `sk-…`, `xox…`, JWTs, long hex and base64 runs).
+- **Read a report before you post it.** A server can print anything, and a secret that is not in your config and looks like ordinary text will not be recognised. Host names, file paths and user names are not masked.
 - Nothing is uploaded anywhere. The only network traffic is to the MCP endpoints you asked it to check.
 
 ## The errors this explains
@@ -136,8 +137,8 @@ Both were folded into this package in 0.3.0. The flags, exit codes and JSON repo
 |---|---|
 | `npx context-xray` | `npx mcp-wtf cost` |
 | `npx @beeeeen/mcp-probe` | `npx mcp-wtf test` |
-| `uses: Beeeeen/context-budget-action@v0` | `uses: Beeeeen/mcp-wtf/actions/budget@v0.3.2` |
-| `uses: Beeeeen/mcp-probe@v0` | `uses: Beeeeen/mcp-wtf/actions/test@v0.3.2` |
+| `uses: Beeeeen/context-budget-action@v0` | `uses: Beeeeen/mcp-wtf/actions/budget@v0.3.3` |
+| `uses: Beeeeen/mcp-probe@v0` | `uses: Beeeeen/mcp-wtf/actions/test@v0.3.3` |
 
 Two file names changed in the actions: the reports are now `mcp-cost-report.json` and `mcp-wtf-test-report.json`. **If you saved or uploaded a context-xray report, read the [changelog](./CHANGELOG.md)**: it could contain credentials from your config.
 

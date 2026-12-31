@@ -2,6 +2,20 @@
 
 All notable changes to mcp-wtf. This project follows [semantic versioning](https://semver.org/).
 
+## 0.3.3
+
+### Security
+
+- **Reports could contain credentials.** Output from a server was quoted as it was, so a token or a connection string that the server printed ended up in the report, and so did credentials passed as arguments or inside a URL. This affects the diagnosis, `cost` and `test`, on screen and in `--json`, `--save`, `--json-out` and `--junit` files, in every earlier version. The README said a report could be posted without reading it; that was wrong. **If you shared or uploaded a report, check it and rotate any credential in it.**
+- Credentials are now masked where results leave the engine, so the command line, saved files, the library and the editor extension are all covered. The values from your configs are masked wherever they appear, and more kinds of credentials are recognised in text that comes from elsewhere.
+- A config that does not parse is reported by line number. The parser's message quoted the text around the mistake.
+- A mistyped option is reported without its value.
+
+### Changed
+
+- `diagnoseServer`, `diagnoseAll`, `weighServer`, `weighAll` and `run` return results that are already masked, including the `spec` in them. Keep your own copy of a spec if you need to launch it again.
+- `createRedactor` is exported for masking other text with what a config knows.
+
 ## 0.3.2
 
 - Python servers written for version 1 of the `mcp` package crash when 2.x is installed. The diagnosis said their dependencies were not installed; it now names the version mismatch and gives the pin for `uvx`, `uv` or `pip`.

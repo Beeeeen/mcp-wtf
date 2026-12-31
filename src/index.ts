@@ -13,7 +13,8 @@ export {
   serverNameFromLogPath,
   tail,
 } from './logs.js'
-export { redactSecrets, quoteLine, redactSpecSecrets } from './redact.js'
+export { redactSecrets, quoteLine, redactSpecSecrets, createRedactor } from './redact.js'
+export type { Redactor, SecretSource } from './redact.js'
 export { renderTerminal } from './report/terminal.js'
 export { McpClient, StdioTransport, HttpTransport } from './client/index.js'
 export { VERSION } from './version.js'

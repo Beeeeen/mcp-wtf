@@ -25,7 +25,7 @@ It separates, by name: **DNS resolution failure**, **connection refused**, **con
 
 And when the endpoint is fine, it says so — with the server's name and version — because that is also an answer: the problem is on the client side.
 
-Header values are never printed. A `--header` you pass, and a token a 401 body echoes back at you, are both redacted before anything is written out.
+A credential in a `--header` or in the URL is masked before anything is written out, including where the server echoes it back at you.
 
 ## Log-file mode
 
@@ -55,4 +55,4 @@ mcp-wtf reads the last 200 lines of every MCP log it can find (`%APPDATA%\Claude
           > [error] [mermaid] Unexpected token 'S', "STDIO MCP "... is not valid JSON
 ```
 
-Repeated identical findings are collapsed, the mirrored JSON-RPC traffic is skipped (tool arguments are not evidence), and *"and then it disconnected"* is dropped as soon as something explains why. Quoted lines are redacted: anything token-shaped, anything after `Authorization:`, `api_key=` and friends.
+Repeated identical findings are collapsed, the mirrored JSON-RPC traffic is skipped (tool arguments are not evidence), and *"and then it disconnected"* is dropped as soon as something explains why. Quoted lines are masked: the credentials in your MCP configs, anything token-shaped, anything after `Authorization:`, `api_key=` and friends. Read them before you share them; a log can contain secrets that look like ordinary text.

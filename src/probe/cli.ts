@@ -167,19 +167,19 @@ function parseArgs(argv: string[]): Parsed {
       case '--header': {
         const raw = next() ?? ''
         const idx = raw.indexOf(':')
-        if (idx < 1) return { ...out, error: `--header expects "Name: value", got "${raw}"` }
+        if (idx < 1) return { ...out, error: '--header expects "Name: value", with a colon after the name' }
         headers[raw.slice(0, idx).trim()] = raw.slice(idx + 1).trim()
         break
       }
       case '--env': {
         const raw = next() ?? ''
         const idx = raw.indexOf('=')
-        if (idx < 1) return { ...out, error: `--env expects "KEY=value", got "${raw}"` }
+        if (idx < 1) return { ...out, error: '--env expects "KEY=value", with an equals sign after the key' }
         env[raw.slice(0, idx)] = raw.slice(idx + 1)
         break
       }
       default:
-        if (arg.startsWith('-')) return { ...out, error: `Unknown option "${arg}". Try --help.` }
+        if (arg.startsWith('-')) return { ...out, error: `Unknown option "${arg.split('=')[0]}". Try --help.` }
         command = arg
     }
   }

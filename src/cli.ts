@@ -18,7 +18,8 @@ try {
   const { main } = await COMMANDS[command]()
   await main(named ? argv.slice(1) : argv)
 } catch (e) {
-  process.stderr.write(`mcp-wtf: internal error: ${(e as Error).stack ?? String(e)}\n`)
+  const { redactSecrets } = await import('./redact.js')
+  process.stderr.write(`mcp-wtf: internal error: ${redactSecrets((e as Error).stack ?? String(e))}\n`)
   process.exit(2)
 }
 

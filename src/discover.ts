@@ -63,6 +63,36 @@ export function knownConfigPaths(platform = process.platform, home = homedir(), 
  * stripped; anything still broken is genuinely broken.
  */
 export function parseJsonc(text: string): unknown {
+  const json = blankComments(text)
+  try {
+    return JSON.parse(json)
+  } catch (e) {
+    throw new SyntaxError(describeParseError((e as Error).message, json))
+  }
+}
+
+/**
+ * Say where a config is broken without quoting it. The parser's own message
+ * includes the text around the mistake, and in these files that is often the
+ * line with the API key on it.
+ */
+function describeParseError(message: string, json: string): string {
+  const quoted = /^(.*?),? (\.\.\.)?"([\s\S]*)"(?:\.\.\.)? is not valid JSON$/.exec(message)
+  const what = (quoted ? quoted[1]! : message).replace(/(?: in JSON)?(?: at position \d+.*)?$/s, '')
+  let offset = Number(/at position (\d+)/.exec(message)?.[1] ?? -1)
+  if (quoted) {
+    // No position in this form, but the excerpt is unique enough to find, and
+    // the mistake is ten characters into it unless it starts the file.
+    const start = json.indexOf(quoted[3]!)
+    const token = /token '([\s\S]+)'$/.exec(what)?.[1]
+    if (start !== -1) offset = token ? json.indexOf(token, start + (quoted[2] ? 10 : 0)) : start
+  }
+  const where = what.includes('JSON') ? what : `${what} in JSON`
+  return offset < 0 ? where : `${where}, on line ${json.slice(0, offset).split('\n').length}`
+}
+
+/** Blanked rather than removed, so a parse error still points at the right line. */
+function blankComments(text: string): string {
   const out: string[] = []
   let inString = false
   let escaped = false
@@ -72,7 +102,7 @@ export function parseJsonc(text: string): unknown {
   const dropTrailingComma = () => {
     let i = out.length - 1
     while (i >= 0 && /\s/.test(out[i]!)) i--
-    if (i >= 0 && out[i] === ',') out.splice(i, 1)
+    if (i >= 0 && out[i] === ',') out[i] = ' '
   }
 
   for (let i = 0; i < text.length; i++) {
@@ -90,19 +120,24 @@ export function parseJsonc(text: string): unknown {
       continue
     }
     if (ch === '/' && text[i + 1] === '/') {
-      while (i < text.length && text[i] !== '\n') i++
+      while (i < text.length && text[i] !== '\n') {
+        out.push(' ')
+        i++
+      }
       out.push('\n')
       continue
     }
     if (ch === '/' && text[i + 1] === '*') {
       const end = text.indexOf('*/', i + 2)
-      i = end === -1 ? text.length : end + 1
+      const stop = end === -1 ? text.length : end + 2
+      for (; i < stop; i++) out.push(text[i] === '\n' ? '\n' : ' ')
+      i--
       continue
     }
     if (ch === '}' || ch === ']') dropTrailingComma()
     out.push(ch)
   }
-  return JSON.parse(out.join(''))
+  return out.join('')
 }
 
 interface RawEntry {

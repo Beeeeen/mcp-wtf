@@ -1,4 +1,5 @@
 import { McpClient, StdioTransport, HttpTransport, type Transport } from '../client/index.js'
+import { createRedactor } from '../redact.js'
 import { allChecks, selectChecks } from './checks/index.js'
 import { result } from './checks/util.js'
 import type { CheckContext, CheckResult, RunOptions, RunReport, ToolDef } from './types.js'
@@ -36,6 +37,10 @@ function buildTransport(target: TargetSpec): Transport {
   })
 }
 
+function describeTarget(target: TargetSpec): string {
+  return target.kind === 'http' ? (target.url ?? '') : [target.command, ...(target.args ?? [])].join(' ')
+}
+
 function summarise(results: CheckResult[]): RunReport['summary'] {
   const summary = { pass: 0, fail: 0, warn: 0, skip: 0 }
   for (const r of results) summary[r.status]++
@@ -54,6 +59,8 @@ export async function run(
 ): Promise<RunReport> {
   const opts: RunOptions = { ...DEFAULT_OPTIONS, ...options }
   const started = Date.now()
+  // Reports from here end up as CI artifacts, so nothing leaves unmasked.
+  const redactor = createRedactor([target])
   const transport = buildTransport(target)
   const client = new McpClient(transport, opts.timeoutMs)
   const results: CheckResult[] = []
@@ -61,7 +68,8 @@ export async function run(
   // Two tools that share a name produce results indistinguishable to the
   // reader, so collapse exact repeats rather than printing the same line twice.
   const seenResults = new Set<string>()
-  const emit = (r: CheckResult) => {
+  const emit = (raw: CheckResult) => {
+    const r = redactor.deep(raw)
     const key = `${r.id}|${r.target ?? ''}|${r.message ?? ''}`
     if (seenResults.has(key)) return
     seenResults.add(key)
@@ -70,17 +78,17 @@ export async function run(
   }
 
   const finish = (): RunReport => ({
-    server: {
+    server: redactor.deep({
       name: ctx?.serverInfo?.name,
       version: ctx?.serverInfo?.version,
       protocolVersion: ctx?.protocolVersion ?? null,
-      target: transport.target,
-    },
+      target: describeTarget(redactor.spec(target)),
+    }),
     results,
     summary: summarise(results),
     durationMs: Date.now() - started,
-    stdoutNoise: [...transport.stdoutNoise],
-    stderr: [...transport.stderr],
+    stdoutNoise: redactor.lines(transport.stdoutNoise),
+    stderr: redactor.lines(transport.stderr),
   })
 
   let ctx: CheckContext | null = null

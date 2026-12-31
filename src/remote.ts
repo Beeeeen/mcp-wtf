@@ -1,5 +1,5 @@
 import { SUPPORTED_PROTOCOL_VERSIONS } from './client/index.js'
-import { quoteLine, redactSecrets } from './redact.js'
+import { createRedactor, quoteLine, redactSecrets, type Redactor } from './redact.js'
 import { VERSION } from './version.js'
 import type { Diagnosis, Finding, ServerSpec, WtfOptions } from './types.js'
 
@@ -30,6 +30,8 @@ export interface HttpProbe {
   authSent: boolean
   /** Set when a GET to the same URL returned an event stream. */
   sseOnGet?: boolean
+  /** How to mask what is quoted from the body. Defaults to the shapes alone. */
+  redact?: (text: string) => string
 }
 
 function hostOf(url: string): string {
@@ -231,8 +233,9 @@ function isHtml(probe: HttpProbe): boolean {
   return /^\s*<(?:!doctype|html|head|body)\b/i.test(probe.body)
 }
 
-function htmlTitle(body: string): string | null {
-  return body.match(/<title[^>]*>([^<]{1,120})</i)?.[1]?.trim() ?? null
+function htmlTitle(probe: HttpProbe): string | null {
+  const title = probe.body.match(/<title[^>]*>([^<]{1,120})</i)?.[1]?.trim()
+  return title ? (probe.redact ?? redactSecrets)(title) : null
 }
 
 function responseLine(probe: HttpProbe): string {
@@ -244,7 +247,7 @@ function responseLine(probe: HttpProbe): string {
 function withBody(probe: HttpProbe, extra?: string): string {
   const lines = [responseLine(probe)]
   if (extra) lines.push(extra)
-  const snippet = quoteLine(probe.body, 220)
+  const snippet = quoteLine(probe.body, 220, probe.redact)
   if (snippet) lines.push(`> ${snippet}`)
   return lines.join('\n')
 }
@@ -340,7 +343,7 @@ export function classifyHttpProbe(probe: HttpProbe, cfg = 'your MCP config file'
   // A web site answers 404 and 405 with a rendered page. Saying so turns
   // "wrong path" into "wrong kind of address entirely".
   const pageHint = isHtml(probe)
-    ? ` The response body is an HTML page${htmlTitle(probe.body) ? ` ("${htmlTitle(probe.body)}")` : ''}, so this address belongs to a web site rather than to an MCP endpoint.`
+    ? ` The response body is an HTML page${htmlTitle(probe) ? ` ("${htmlTitle(probe)}")` : ''}, so this address belongs to a web site rather than to an MCP endpoint.`
     : ''
 
   if (status === 404) {
@@ -397,7 +400,7 @@ export function classifyHttpProbe(probe: HttpProbe, cfg = 'your MCP config file'
   }
 
   if (isHtml(probe)) {
-    const title = htmlTitle(probe.body)
+    const title = htmlTitle(probe)
     return {
       code: 'http.html_response',
       severity: 'fatal',
@@ -541,7 +544,15 @@ export interface RemoteResult {
  * success it keeps the session and asks for the tool list, so the report can
  * say what the server actually offers.
  */
-export async function probeRemote(spec: ServerSpec, options: WtfOptions): Promise<RemoteResult> {
+export async function probeRemote(
+  spec: ServerSpec,
+  options: WtfOptions,
+  redactor: Redactor = createRedactor([spec]),
+): Promise<RemoteResult> {
+  return redactor.deep(await handshake(spec, options, redactor))
+}
+
+async function handshake(spec: ServerSpec, options: WtfOptions, redactor: Redactor): Promise<RemoteResult> {
   const url = spec.url!
   const cfg = configFileOf(spec)
   const extra = spec.headers ?? {}
@@ -562,7 +573,7 @@ export async function probeRemote(spec: ServerSpec, options: WtfOptions): Promis
   }
   const connectMs = Date.now() - t0
 
-  const probe: HttpProbe = { url, ...res, authSent }
+  const probe: HttpProbe = { url, ...res, authSent, redact: redactor.text }
   // A 404/405/406 is where the two remote transports get confused for each
   // other, and a GET settles it -- so pay for that extra round trip only there.
   if (probe.status === 404 || probe.status === 405 || probe.status === 406) {

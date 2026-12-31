@@ -1,4 +1,5 @@
 import type { Check, CheckContext, CheckResult } from '../types.js'
+import { redactSecrets } from '../../redact.js'
 import { result } from './util.js'
 
 const SPEC = 'https://modelcontextprotocol.io/specification/2025-06-18/basic/transports'
@@ -49,7 +50,7 @@ export const stdoutPurityCheck: Check = {
       ]
     }
 
-    const shown = noise.slice(0, 8)
+    const shown = noise.slice(0, 8).map(redactSecrets)
     const hints = new Set<string>()
     for (const line of noise) {
       const hint = explain(line)

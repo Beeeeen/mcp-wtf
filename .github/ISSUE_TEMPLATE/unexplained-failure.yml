@@ -6,7 +6,7 @@ body:
     id: report
     attributes:
       label: Output of npx mcp-wtf
-      description: Credentials are redacted, but please read it before posting.
+      description: Use 0.3.3 or later. Credentials it can recognise are masked, but a server can print anything, so read this before posting and remove whatever should not be public.
       render: text
     validations:
       required: true
@@ -23,4 +23,4 @@ body:
     id: env
     attributes:
       label: Operating system, Node version and mcp-wtf version
-      placeholder: "e.g. Windows 11, Node 22, mcp-wtf 0.3.0"
+      placeholder: "e.g. Windows 11, Node 22, mcp-wtf 0.3.3"

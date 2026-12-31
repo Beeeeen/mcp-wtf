@@ -33,6 +33,7 @@ export class StdioTransport implements Transport {
   /** stdout lines that were not valid JSON. Almost always a logging bug. */
   readonly stdoutNoise: string[] = []
   readonly stderr: string[] = []
+  private stderrOpen = false
   /** Pipe faults (EPIPE and friends) seen after the child went away. */
   readonly pipeErrors: string[] = []
   /** Notifications the server pushed at us, kept for later assertions. */
@@ -75,7 +76,12 @@ export class StdioTransport implements Transport {
     child.stdout.on('data', (chunk: string) => this.onStdout(chunk))
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (chunk: string) => {
-      for (const line of chunk.split('\n')) if (line.trim()) this.stderr.push(line)
+      const parts = chunk.split('\n')
+      // A chunk can end mid-line. Finish that line instead of starting another:
+      // half a line is hard to read, and half a credential is hard to mask.
+      if (this.stderrOpen && this.stderr.length > 0) this.stderr[this.stderr.length - 1] += parts.shift()!
+      this.stderrOpen = parts.length > 0 ? parts[parts.length - 1]!.trim() !== '' : true
+      for (const line of parts) if (line.trim()) this.stderr.push(line)
     })
 
     // Writing to a pipe whose far end has gone emits EPIPE on the stream. With

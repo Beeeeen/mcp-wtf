@@ -1,6 +1,7 @@
 import { existsSync, statSync } from 'node:fs'
 import { delimiter, isAbsolute, join } from 'node:path'
 import { McpClient, StdioTransport, type Transport } from './client/index.js'
+import { createRedactor, redactSpecSecrets, type Redactor } from './redact.js'
 import { probeRemote } from './remote.js'
 import type { Diagnosis, Finding, ServerSpec, WtfOptions } from './types.js'
 
@@ -110,7 +111,11 @@ function remoteStaticChecks(spec: ServerSpec, cfg: string): Finding[] {
   return findings
 }
 
-export function staticChecks(spec: ServerSpec): Finding[] {
+export function staticChecks(spec: ServerSpec, redactor: Redactor = createRedactor([spec])): Finding[] {
+  return redactor.deep(checkSpec(spec))
+}
+
+function checkSpec(spec: ServerSpec): Finding[] {
   const findings: Finding[] = []
   const cfg = configFileOf(spec)
 
@@ -288,10 +293,10 @@ export function classifyStderr(stderr: string[], cfg: string, command: string): 
   return null
 }
 
-async function liveCheck(spec: ServerSpec, options: WtfOptions): Promise<{ findings: Finding[]; serverInfo?: Diagnosis['serverInfo']; toolCount?: number; connectMs?: number }> {
+async function liveCheck(spec: ServerSpec, options: WtfOptions, redactor: Redactor): Promise<{ findings: Finding[]; serverInfo?: Diagnosis['serverInfo']; toolCount?: number; connectMs?: number }> {
   // A remote server has no process to watch: its whole story is one HTTP
   // response, so it gets its own reader.
-  if (spec.kind === 'http') return probeRemote(spec, options)
+  if (spec.kind === 'http') return probeRemote(spec, options, redactor)
 
   const cfg = configFileOf(spec)
   const findings: Finding[] = []
@@ -304,7 +309,9 @@ async function liveCheck(spec: ServerSpec, options: WtfOptions): Promise<{ findi
   })
   const client = new McpClient(transport, options.timeoutMs)
 
-  const stderrTail = () => transport.stderr.slice(-12).join('\n')
+  // Masked before it is clipped: a value cut in half is no longer recognisable.
+  const stderrTail = () => redactor.lines(transport.stderr).slice(-12).join('\n')
+  const noiseHead = (n: number) => redactor.lines(transport.stdoutNoise).slice(0, n).map((l) => `> ${l.slice(0, 160)}`).join('\n')
 
   try {
     await client.start()
@@ -333,7 +340,7 @@ async function liveCheck(spec: ServerSpec, options: WtfOptions): Promise<{ findi
         severity: 'fatal',
         message: 'The server wrote non-JSON to stdout. On stdio transport, stdout IS the protocol channel -- this corrupts the stream and the host disconnects.',
         fix: 'The server (or a library it uses) is logging to stdout. Logs belong on stderr. If it is your server: replace console.log with console.error. If not: report it to the author -- and check for an env var like LOG_LEVEL or QUIET that silences it.',
-        detail: transport.stdoutNoise.slice(0, 5).map((l) => `> ${l.slice(0, 160)}`).join('\n'),
+        detail: noiseHead(5),
       })
     }
 
@@ -384,7 +391,7 @@ async function liveCheck(spec: ServerSpec, options: WtfOptions): Promise<{ findi
       severity: 'warn',
       message: `The handshake succeeded, but the server wrote ${transport.stdoutNoise.length} non-JSON line(s) to stdout. Some hosts survive this; others disconnect at random.`,
       fix: 'Logs belong on stderr. This is the most common cause of "works sometimes, disconnects randomly".',
-      detail: transport.stdoutNoise.slice(0, 3).map((l) => `> ${l.slice(0, 160)}`).join('\n'),
+      detail: noiseHead(3),
     })
   }
 
@@ -424,15 +431,27 @@ function verdictOf(findings: Finding[]): Diagnosis['verdict'] {
   return findings.some((f) => f.severity === 'warn') ? 'warning' : 'healthy'
 }
 
-export async function diagnoseServer(spec: ServerSpec, options: WtfOptions): Promise<Diagnosis> {
-  const findings = staticChecks(spec)
+/**
+ * The engine's exit: whatever a caller does with the result, the credentials
+ * of the server it describes are already masked in it.
+ */
+export async function diagnoseServer(
+  spec: ServerSpec,
+  options: WtfOptions,
+  redactor: Redactor = createRedactor([spec]),
+): Promise<Diagnosis> {
+  return redactSpecSecrets(await diagnose(spec, options, redactor), redactor)
+}
+
+async function diagnose(spec: ServerSpec, options: WtfOptions, redactor: Redactor): Promise<Diagnosis> {
+  const findings = checkSpec(spec)
   const fatalAlready = findings.some((f) => f.severity === 'fatal')
 
   // Static fatals make the live attempt pointless and its errors redundant --
   // except cmd.not_found, where actually trying confirms the diagnosis cheaply.
   if (!fatalAlready || findings.every((f) => f.code === 'cmd.not_found')) {
     if (!spec.unlaunchable) {
-      const live = await liveCheck(spec, options)
+      const live = await liveCheck(spec, options, redactor)
       // If the static check already named the cause, drop the vaguer spawn echo.
       const filtered = fatalAlready ? live.findings.filter((f) => f.code !== 'spawn.failed') : live.findings
       findings.push(...filtered)
@@ -454,12 +473,14 @@ export async function diagnoseServer(spec: ServerSpec, options: WtfOptions): Pro
 
 export async function diagnoseAll(specs: ServerSpec[], options: WtfOptions): Promise<Diagnosis[]> {
   const results: Diagnosis[] = new Array(specs.length)
+  // One redactor for all: a server can print what belongs to another one.
+  const redactor = createRedactor(specs)
   let next = 0
   const workers = Array.from({ length: Math.max(1, Math.min(options.concurrency, specs.length)) }, async () => {
     for (;;) {
       const i = next++
       if (i >= specs.length) return
-      results[i] = await diagnoseServer(specs[i]!, options)
+      results[i] = await diagnoseServer(specs[i]!, options, redactor)
     }
   })
   await Promise.all(workers)

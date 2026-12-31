@@ -4,7 +4,7 @@ The most useful thing you can send is a failure mcp-wtf did not explain.
 
 ## Report one
 
-Open an issue with the *Unexplained failure* form. Reports redact credentials, but read yours before posting it.
+Open an issue with the *Unexplained failure* form. Reports mask the credentials they can recognise, which is not all of them: read yours before posting it.
 
 ## Add a signature
 

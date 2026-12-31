@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { discover } from './discover.js'
 import { diagnoseAll } from './diagnose.js'
 import { diagnoseLogs } from './logs.js'
-import { redactSpecSecrets } from './redact.js'
+import { createRedactor, redactSpecSecrets } from './redact.js'
 import { renderTerminal } from './report/terminal.js'
 import { VERSION } from './version.js'
 import type { Diagnosis, ServerSpec, WtfOptions, WtfReport } from './types.js'
@@ -53,8 +53,9 @@ const HELP = `
 
   Configs searched: Claude Desktop, Claude Code (~/.claude.json, ./.mcp.json),
   Cursor, Windsurf, VS Code, Cline, Roo Code, Gemini CLI, Zed, Codex CLI.
-  mcp-wtf never invokes your tools, never prints the values of env secrets, and redacts
-  anything token-shaped out of the log lines it quotes.
+  mcp-wtf never invokes your tools. Credentials from your configs, and anything
+  that looks like one, are masked in every report. Read it before you post it:
+  a server can print secrets that look like ordinary text.
 `
 
 interface Parsed {
@@ -124,7 +125,7 @@ export function parseArgs(argv: string[]): Parsed {
       case '--header': {
         const raw = next() ?? ''
         const idx = raw.indexOf(':')
-        if (idx < 1) return { ...out, error: `--header expects "Name: value", got "${raw}"` }
+        if (idx < 1) return { ...out, error: '--header expects "Name: value", with a colon after the name' }
         headers[raw.slice(0, idx).trim()] = raw.slice(idx + 1).trim()
         break
       }
@@ -141,7 +142,7 @@ export function parseArgs(argv: string[]): Parsed {
         break
       }
       default:
-        return { ...out, error: `Unknown option "${arg}". Try --help.` }
+        return { ...out, error: `Unknown option "${arg.split('=')[0]}". Try --help.` }
     }
   }
   if (url) out.direct = { name: url, kind: 'http', url, headers, sources: ['command line'] }
@@ -165,11 +166,9 @@ export async function main(argv: string[]): Promise<void> {
   }
 
   const emit = (report: WtfReport): void => {
-    // Whatever leaves this process is safe to paste into a bug report.
-    const safe: WtfReport = { ...report, diagnoses: report.diagnoses.map(redactSpecSecrets) }
-    if (parsed.json) process.stdout.write(JSON.stringify(safe, null, 2) + '\n')
-    else process.stdout.write(renderTerminal(safe))
-    process.exit(safe.broken > 0 || safe.configErrors.length > 0 ? 1 : 0)
+    if (parsed.json) process.stdout.write(JSON.stringify(report, null, 2) + '\n')
+    else process.stdout.write(renderTerminal(report))
+    process.exit(report.broken > 0 || report.configErrors.length > 0 ? 1 : 0)
   }
 
   if (parsed.logs) {
@@ -179,7 +178,12 @@ export async function main(argv: string[]): Promise<void> {
       process.exit(2)
     }
     const t0 = Date.now()
-    const { diagnoses, scanned } = diagnoseLogs(parsed.logFiles)
+    const found = diagnoseLogs(parsed.logFiles)
+    const { scanned } = found
+    // A log says nothing about which of its words are credentials. The configs
+    // on this machine do, so their values are masked in the quotes as well.
+    const redactor = createRedactor(discover().specs)
+    const diagnoses = found.diagnoses.map((d) => redactSpecSecrets(d, redactor))
     if (scanned.length === 0) {
       process.stderr.write(
         'mcp-wtf: no MCP log files found. Claude Desktop writes them to %APPDATA%\\Claude\\logs (Windows), ~/Library/Logs/Claude (macOS) or ~/.config/Claude/logs (Linux). Point at one with `mcp-wtf --logs <file>`.\n',

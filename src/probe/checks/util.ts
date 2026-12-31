@@ -1,3 +1,4 @@
+import { redactSecrets } from '../../redact.js'
 import type { CheckResult, Severity, Status } from '../types.js'
 
 export function result(
@@ -19,6 +20,8 @@ export function preview(value: unknown, max = 300): string {
     s = String(value)
   }
   if (s === undefined) return 'undefined'
+  // Before clipping, while a credential is still whole enough to recognise.
+  s = redactSecrets(s)
   return s.length > max ? s.slice(0, max) + ` ... (+${s.length - max} chars)` : s
 }
 

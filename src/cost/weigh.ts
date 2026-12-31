@@ -1,4 +1,5 @@
 import { McpClient, StdioTransport, HttpTransport, type Transport } from '../client/index.js'
+import { createRedactor, redactSpecSecrets, type Redactor } from '../redact.js'
 import { estimateTokens, countToolTokens, wireFormat } from './estimate.js'
 import type { ServerSpec, ServerWeight, ToolDef, ToolWeight, XrayOptions } from './types.js'
 
@@ -40,8 +41,19 @@ const failed = (spec: ServerSpec, error: string): ServerWeight => ({
   method: 'estimate',
 })
 
-/** Connect to one server and measure what it adds to every request. */
-export async function weighServer(spec: ServerSpec, options: XrayOptions): Promise<ServerWeight> {
+/**
+ * Connect to one server and measure what it adds to every request. Credentials
+ * are masked in the result, since these reports get saved and attached to CI.
+ */
+export async function weighServer(
+  spec: ServerSpec,
+  options: XrayOptions,
+  redactor: Redactor = createRedactor([spec]),
+): Promise<ServerWeight> {
+  return redactSpecSecrets(await weigh(spec, options, redactor), redactor)
+}
+
+async function weigh(spec: ServerSpec, options: XrayOptions, redactor: Redactor): Promise<ServerWeight> {
   if (spec.unlaunchable) return failed(spec, `not launched: ${spec.unlaunchable}`)
 
   const transport = buildTransport(spec)
@@ -59,7 +71,7 @@ export async function weighServer(spec: ServerSpec, options: XrayOptions): Promi
     handshake = await client.initialize()
   } catch (e) {
     await client.close()
-    const stderrTail = transport.stderr.slice(-3).join(' | ')
+    const stderrTail = redactor.lines(transport.stderr).slice(-3).join(' | ')
     return failed(spec, `${(e as Error).message}${stderrTail ? ` -- stderr: ${stderrTail}` : ''}`)
   }
   const connectMs = Date.now() - t0
@@ -124,12 +136,13 @@ export async function weighServer(spec: ServerSpec, options: XrayOptions): Promi
 /** Weigh every server with bounded concurrency, preserving input order. */
 export async function weighAll(specs: ServerSpec[], options: XrayOptions): Promise<ServerWeight[]> {
   const results: ServerWeight[] = new Array(specs.length)
+  const redactor = createRedactor(specs)
   let next = 0
   const workers = Array.from({ length: Math.max(1, Math.min(options.concurrency, specs.length)) }, async () => {
     for (;;) {
       const i = next++
       if (i >= specs.length) return
-      results[i] = await weighServer(specs[i]!, options)
+      results[i] = await weighServer(specs[i]!, options, redactor)
     }
   })
   await Promise.all(workers)

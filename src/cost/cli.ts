@@ -51,8 +51,8 @@ const HELP = `
   copilot-instructions.md, and the Claude Code skills listing.
 
   mcp-wtf cost never calls your tools. It connects, reads the tool list, and
-  disconnects. Environment values from your configs are passed to the servers
-  they belong to and are never printed. Instruction files are read locally and
+  disconnects. Credentials from your configs are passed to the servers they
+  belong to and are masked in the report. Instruction files are read locally and
   only their token weight is reported.
 `
 
@@ -155,7 +155,7 @@ function parseArgs(argv: string[]): Parsed {
       case '--header': {
         const raw = next() ?? ''
         const idx = raw.indexOf(':')
-        if (idx < 1) return { ...out, error: `--header expects "Name: value", got "${raw}"` }
+        if (idx < 1) return { ...out, error: '--header expects "Name: value", with a colon after the name' }
         headers[raw.slice(0, idx).trim()] = raw.slice(idx + 1).trim()
         break
       }
@@ -190,7 +190,7 @@ function parseArgs(argv: string[]): Parsed {
         break
       }
       default:
-        return { ...out, error: `Unknown option "${arg}". Try --help.` }
+        return { ...out, error: `Unknown option "${arg.split('=')[0]}". Try --help.` }
     }
   }
 
@@ -271,9 +271,7 @@ export async function main(argv: string[]): Promise<void> {
   const methods = new Set(measured.map((s) => s.method))
   const totalTaxTokens = measured.reduce((sum, s) => sum + s.taxTokens, 0)
   const report: XrayReport = {
-    // The report is saved, cached and attached to CI runs; a spec carries env
-    // and headers, which is where live credentials sit.
-    servers: servers.map(redactSpecSecrets),
+    servers,
     totalTaxTokens,
     staticFiles,
     staticTokens,
@@ -296,8 +294,11 @@ export async function main(argv: string[]): Promise<void> {
       if (!Array.isArray(baseline.servers) || typeof baseline.totalTaxTokens !== 'number') {
         throw new Error('not a cost report')
       }
+      // Saved by an older version, it can hold what this one masks -- and the
+      // names have to be masked the same way to be recognised as the same.
+      baseline.servers = baseline.servers.map((s) => redactSpecSecrets(s))
     } catch (e) {
-      process.stderr.write(`mcp-wtf cost: cannot read baseline ${parsed.diffAgainst}: ${(e as Error).message}\n`)
+      process.stderr.write(`mcp-wtf cost: cannot read baseline ${parsed.diffAgainst}: ${e instanceof SyntaxError ? 'not valid JSON' : (e as Error).message}\n`)
       process.exit(2)
     }
     const diff = diffReports(baseline, report)

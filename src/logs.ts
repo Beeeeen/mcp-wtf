@@ -2,7 +2,7 @@ import { closeSync, existsSync, fstatSync, openSync, readSync, readdirSync, stat
 import { homedir } from 'node:os'
 import { join, win32 } from 'node:path'
 import { classifyStderr } from './diagnose.js'
-import { quoteLine } from './redact.js'
+import { quoteLine, redactSpecSecrets } from './redact.js'
 import type { Diagnosis, Finding, ServerSpec } from './types.js'
 
 /**
@@ -285,11 +285,13 @@ export function analyzeLogFile(path: string, host: string, lines = TAIL_LINES): 
   }
   if (grouped.size === 0) grouped.set(fileServer, [])
 
-  return [...grouped].map(([name, findings]) => ({
-    spec: { name, kind: 'log' as const, sources: [source] },
-    verdict: verdictOf(findings),
-    findings,
-  }))
+  return [...grouped].map(([name, findings]) =>
+    redactSpecSecrets<Diagnosis>({
+      spec: { name, kind: 'log', sources: [source] },
+      verdict: verdictOf(findings),
+      findings,
+    }),
+  )
 }
 
 /**

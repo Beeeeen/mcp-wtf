@@ -1,4 +1,5 @@
 import type { Transport } from './transport.js'
+import { redactSecrets } from '../redact.js'
 import { TimeoutError, TransportClosedError, type JsonRpcResponse } from './jsonrpc.js'
 
 export interface HttpOptions {
@@ -80,7 +81,7 @@ export class HttpTransport implements Transport {
     const body = await res.text()
 
     if (!res.ok) {
-      throw new TransportClosedError(`HTTP ${res.status} ${res.statusText} from ${this.opts.url}: ${body.slice(0, 400)}`)
+      throw new TransportClosedError(`HTTP ${res.status} ${res.statusText} from ${this.opts.url}: ${redactSecrets(body).slice(0, 400)}`)
     }
     if (ctype.includes('text/event-stream')) return this.parseSse(body, method)
     if (!body.trim()) return {}
